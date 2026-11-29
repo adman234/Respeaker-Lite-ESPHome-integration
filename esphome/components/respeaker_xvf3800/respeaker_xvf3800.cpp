@@ -7,6 +7,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -309,7 +310,9 @@ bool RespeakerXVF3800::dfu_get_version_() {
   this->firmware_version_minor_ = version_resp[2];
   this->firmware_version_patch_ = version_resp[3];
   // The LED ring command depends on the version, so send the next frame again.
+  // A DSP reset also sets X0D33 back to its default, so write the pin again.
   this->led_frame_valid_ = false;
+  this->led_power_ = LedPower::UNKNOWN;
   if (this->firmware_version_ != nullptr) {
     this->firmware_version_->publish_state(version);
   }
@@ -573,14 +576,21 @@ bool RespeakerXVF3800::xmos_write_bytes(uint8_t resid, uint8_t cmd, const uint8_
 
 void RespeakerXVF3800::set_led_ring(uint32_t *rgb_array) {
   // The YAML animation interval calls this 20 times a second whether the frame
-  // changed or not. Skip the bus when it did not, but re-send it now and then:
-  // a dropped or garbled frame would otherwise stay on the ring for good.
+  // changed or not. Skip the bus when it did not, except for the one settle
+  // re-send. An unpowered ring needs no re-send.
   if (this->is_updating()) {
     return;
   }
   const uint32_t now = millis();
-  if (this->led_frame_valid_ && now - this->led_frame_sent_ms_ < LED_FRAME_REFRESH_MS &&
-      memcmp(this->last_led_frame_, rgb_array, sizeof(this->last_led_frame_)) == 0) {
+  const bool same =
+      this->led_frame_valid_ && memcmp(this->last_led_frame_, rgb_array, sizeof(this->last_led_frame_)) == 0;
+  if (same && (this->led_power_ == LedPower::OFF || this->led_frame_settled_ ||
+               now - this->led_frame_sent_ms_ < LED_FRAME_SETTLE_MS)) {
+    return;
+  }
+  const bool dark = std::all_of(rgb_array, rgb_array + 12, [](uint32_t color) { return color == 0; });
+  // Power the ring before a lit frame. On a failure the next call tries again.
+  if (!dark && !this->set_led_power_(true)) {
     return;
   }
 
@@ -599,10 +609,30 @@ void RespeakerXVF3800::set_led_ring(uint32_t *rgb_array) {
   // Cache only a frame that reached the chip, so a failed one is sent again.
   this->led_frame_valid_ = this->xmos_write_bytes(GPO_SERVICER_RESID, cmd, payload, 48);
   this->led_write_ms_ = millis();
-  if (this->led_frame_valid_) {
-    memcpy(this->last_led_frame_, rgb_array, sizeof(this->last_led_frame_));
-    this->led_frame_sent_ms_ = now;
+  if (!this->led_frame_valid_) {
+    return;
   }
+  memcpy(this->last_led_frame_, rgb_array, sizeof(this->last_led_frame_));
+  this->led_frame_sent_ms_ = now;
+  // A ring that stayed dark until the settle re-send loses its power, so a dark
+  // frame inside an animation does not toggle it. The DSP holds the dark frame,
+  // so the ring stays dark when powered again. A failed power write leaves the
+  // frame unsettled, so the next re-send tries again.
+  this->led_frame_settled_ = same && (!dark || this->set_led_power_(false));
+}
+
+bool RespeakerXVF3800::set_led_power_(bool on) {
+  const LedPower target = on ? LedPower::ON : LedPower::OFF;
+  if (this->led_power_ == target) {
+    return true;
+  }
+  const uint8_t payload[] = {GPO_LED_POWER_PIN, static_cast<uint8_t>(on ? 1 : 0)};
+  if (!this->xmos_write_bytes(GPO_SERVICER_RESID, GPO_SERVICER_RESID_GPO_WRITE_VALUE, payload, sizeof(payload))) {
+    return false;
+  }
+  this->led_power_ = target;
+  ESP_LOGD(TAG, "LED ring power %s", on ? "on" : "off");
+  return true;
 }
 
 uint32_t RespeakerXVF3800::led_quiet_remaining_ms() const {

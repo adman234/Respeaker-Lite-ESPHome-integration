@@ -41,6 +41,8 @@ const uint8_t GPO_SERVICER_RESID_GPO_WRITE_VALUE = 1;
 const uint8_t GPO_SERVICER_RESID_LED_RING_VALUE = 19;
 const uint8_t GPO_SERVICER_RESID_LED_RING_VALUE_PRE_1_0_8 = 18;
 const uint8_t GPO_GPO_READ_NUM_BYTES = 5;
+// X0D33 powers the WS2812 ring, high = on. Seeed host_control/README.md.
+const uint8_t GPO_LED_POWER_PIN = 33;
 
 // AEC Azimuth constants for LED beam sensor
 const uint8_t AEC_SERVICER_RESID = 33;
@@ -373,12 +375,20 @@ class RespeakerXVF3800 : public i2c::I2CDevice, public Component {
   static constexpr uint32_t AZIMUTH_MAX_AGE_MS = 500;
 
   // Last frame written by set_led_ring(), so an unchanged frame skips the bus.
-  // A frame can be lost or garbled with no I2C error, so an unchanged frame is
-  // still re-sent every LED_FRAME_REFRESH_MS (issue #115).
+  // Every frame the DSP sends to the ring can show a wrong colour (issue #115),
+  // so a frame is re-sent only once, LED_FRAME_SETTLE_MS after it stops
+  // changing, to repair a frame that a glitch left on the ring.
   uint32_t last_led_frame_[12]{};
   bool led_frame_valid_{false};
+  bool led_frame_settled_{false};
   uint32_t led_frame_sent_ms_{0};
-  static constexpr uint32_t LED_FRAME_REFRESH_MS = 1000;
+  static constexpr uint32_t LED_FRAME_SETTLE_MS = 1000;
+  // A ring that stays dark for LED_FRAME_SETTLE_MS is unpowered (X0D33 low), so
+  // it cannot show a glitch. UNKNOWN after boot and after a DSP reset: the next
+  // frame then writes the pin.
+  enum class LedPower : uint8_t { UNKNOWN, OFF, ON };
+  LedPower led_power_{LedPower::UNKNOWN};
+  bool set_led_power_(bool on);
   // Any LED write attempt, also a failed one, starts the quiet window. The
   // animations write every 50 ms, so 20 ms leaves the polls a 30 ms gap.
   uint32_t led_write_ms_{0};

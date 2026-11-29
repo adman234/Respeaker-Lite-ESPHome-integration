@@ -293,6 +293,12 @@ The ring is 12 RGB LEDs written as one 12-entry `uint32_t` array through `set_le
 For 20 ms after each LED write the polls wait (`led_quiet_remaining_ms()`) instead of reading, because a read while
 the DSP drives the ring can corrupt the colors on the LEDs (issue #115). A new poll must do the same.
 
+Each frame that the DSP sends to the ring can show a wrong color, also with no I2C traffic (issue #115). So
+`set_led_ring()` sends a frame only when it changes, plus one re-send 1 s after it stops changing. Do not add a
+periodic re-send: in 2026.11.3 a 1 Hz re-send made an idle dark ring flash. If the ring stays dark until the
+re-send, `set_led_ring()` sets GPO X0D33 low, which cuts the power of the ring. It sets X0D33 high before the next
+lit frame. A dark frame inside an animation does not change the power.
+
 The `LED Ring` light (`platform: rgb`) does not write the LEDs; it drives the animation engine. Its three template
 outputs are stubs on purpose. The light's `on_state` is the **single writer** of the `user_led_ring_*`, `user_idle_effect`,
 and `user_idle_speed` globals; the preset select and the `set_led_color` action call `id(led_ring_light).make_call()`. The

@@ -101,8 +101,9 @@ interval:
           }
           std::string effect = id(current_led_effect);
           if (effect == "off") {
-            // Keep sending the dark frame. The driver skips it on the bus,
-            // except for the periodic re-send that repairs a lost frame.
+            // Keep sending the dark frame. The driver skips it on the bus
+            // and re-sends it once after 1 s. Then it cuts the power of the
+            // ring, so a dark ring cannot show a glitch (issue #115).
             uint32_t colors[12] = {0};
             id(respeaker).set_led_ring(colors);
           } else if (effect == "solid") {
@@ -158,7 +159,7 @@ script:
 
   # Steady ring. This is what the "LED Ring" light shows when Home Assistant
   # selects no effect. The C++ driver drops an unchanged frame, so a steady
-  # ring costs one I2C write per second, the periodic re-send.
+  # ring costs one I2C write, plus one re-send after 1 s.
   - id: update_solid_effect
     then:
       - lambda: |-
