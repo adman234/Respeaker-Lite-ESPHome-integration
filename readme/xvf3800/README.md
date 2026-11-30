@@ -92,7 +92,7 @@ Create a file for your device. The packages give all the other configuration.
 substitutions:
   name: respeaker-xvf3800-assistant
   friendly_name: reSpeaker XVF3800 Assistant
-  respeaker_lite_ref: 2026.11.2
+  respeaker_lite_ref: 2026.11.3
 
 packages:
   respeaker:
@@ -386,6 +386,18 @@ If the value is `Update failed`, restart the device. The component then tries
 the update again. If the value stays `Update failed`, or if the value is
 `No response`, flash the DSP firmware over USB.
 
+### Flash the DSP firmware again
+
+Seeed has two I2S builds with the same version number. The device needs the
+master build. With the slave build, the DSP sends no I2S clock. The
+**DSP Status** sensor shows `OK`, but the wake word does not work. The log shows
+`Partial DMA write (0 of ... bytes)` when the speaker plays a sound.
+
+1. In Home Assistant, enable the **Reflash DSP firmware** entity of the device.
+2. CAUTION: Do not remove the power during the update.
+   Press **Reflash DSP firmware**.
+3. Wait until the device log shows `Update complete`.
+
 ### Flash the DSP firmware over USB
 
 Some older boards have the Seeed USB firmware. This firmware has no I2S audio
@@ -594,14 +606,16 @@ the end of the pipeline. So the ring stays on the speaker during one utterance.
 
 The **Beam lock** switch turns this behaviour on and off. Beam lock reads the
 direction from the `led_beam_sensor` poll. Keep that poll on, or beam lock has
-no direction to use.
+no direction to use. The device reads the direction at idle only if Beam lock
+is on. Each read can make one LED show a wrong color for a moment (issue #115).
 
 The **Voice Direction** sensor shows the direction of the wake word in degrees,
 from 0 to 360. The device sends one value for each wake word, so the sensor
 does not load the connection. If Beam lock is on, the value is the locked
-direction. The sensor also reads the `led_beam_sensor` poll. Home Assistant
-disables the sensor by default. Enable it to turn a camera or a robot to the
-speaker.
+direction. The sensor also reads the `led_beam_sensor` poll, so it needs
+Beam lock on. Without Beam lock, the sensor usually gets no value. Home
+Assistant disables the sensor by default. Enable it to turn a camera or a
+robot to the speaker.
 
 In your own lambdas, call `id(respeaker).get_azimuth_degrees()`. The call gives
 the same direction and does no I2C read. It gives `NAN` if the poll has no

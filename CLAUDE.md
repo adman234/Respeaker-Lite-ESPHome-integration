@@ -93,6 +93,34 @@ rule as below (`control_leds` owns the LED), but it has its own priority chain a
 notes and history are in `readme/brick-assistant-notes.md`. Keep `respeaker-satellite-base.yaml` identical to
 upstream so that it can keep syncing.
 
+## Voice Incubator firmware
+
+A second firmware makes each device a satellite of the Voice Incubator app (OHF-Voice/firmware-voice-incubator). The
+`voice_incubator` component replaces `voice_assistant` and `micro_wake_word`. The app keeps the wake words, the timers
+and the alarms. Its common files sit next to the main ones: `config/common/respeaker-satellite-incubator-base.yaml`,
+`respeaker-xvf-satellite-incubator-base.yaml`, `koala-incubator-base.yaml`. A user config selects it with that file in
+`files:`. The release workflow does not build it yet.
+
+The incubator common files keep `core/base.yaml`, the hardware packages and the device packages unchanged. The
+incubator packages replace the rest:
+
+- `incubator/voice.yaml` replaces `core/voice-assistant.yaml` and `core/timers-alarm.yaml`. It feeds the device
+  packages the state that they read: `voice_assistant_phase` (from the app's events), the `timer_ringing` switch, and
+  `first_active_timer` (of type `incubator_timer::Timer`, from the component `esphome/components/incubator_timer`).
+  `alarm_on` is an internal stub that stays off, because the device packages read and extend it.
+- `incubator/media-player.yaml` replaces `core/media-player.yaml`. `incubator/controls.yaml` is a copy of
+  `core/controls.yaml`; only the one-press action (`button_action`) differs.
+- `incubator/call-speaker.yaml` — the speaker of the app's speech. Include it after the hardware package: the resampler
+  copies its channel count from the mixer input, and that exists only after the mixer is validated.
+- `incubator/xvf3800.yaml` replaces `xvf3800/voice-assistant.yaml` and `xvf3800/timers-alarm.yaml`.
+- Speaker colors: the app sends the recognized speaker's color, and `voice.yaml` keeps it in `speaker_rgb`. Thinking
+  and replying show in it. `incubator/lite.yaml` and `incubator/xvf3800.yaml` extend those scripts of the device
+  packages. Koala's effects take the `voice_color_*` substitutions of `koala/device.yaml`, which
+  `koala-incubator-base.yaml` overrides.
+
+When you change `core/controls.yaml`, `core/media-player.yaml` or `core/voice-assistant.yaml`, port the change to the
+incubator copy.
+
 ## Important: the source of truth is GitHub, not the working tree
 
 `external_components` in `packages/respeaker-lite/hardware.yaml` and in `packages/xvf3800/base.yaml` pull the components
@@ -177,9 +205,9 @@ numbers come from the `substitutions:` block of `packages/core/base.yaml`.
 timeout in a script: a `delay` inside `on_turn_on` keeps running after turn-off (ESPHome runs re-triggered automation
 delays in parallel) and cuts a later ring short.
 
-A template switch runs `on_turn_on` and `on_turn_off` before it publishes the new state. So in those triggers,
-`id(timer_ringing).state` still has the old value. Give the new state to a script as a parameter, as the calls of
-`apply_wake_word_sensitivity` do.
+A template switch runs `turn_on_action` and `turn_off_action` before it publishes the new state. In those actions,
+`.state` still has the old value. `on_turn_on` and `on_turn_off` run after the publish (`Switch::publish_state`), so
+in those triggers `.state` has the new value.
 
 "Snooze" is handled in the ringing branch of `on_wake_word_detected`, matched by the model's `wake_word` string.
 `snooze_ring` stores an epoch deadline in the restored `snooze_until` global (0 = none) and turns the ring off. A 1 s
@@ -241,7 +269,10 @@ captures the current azimuth, writes it to the fixed-beam registers, enables fix
 follow slot 0. `packages/xvf3800/voice-assistant.yaml` calls `lock_beam()` from the core's `wake_word_start_hook` (if
 the `Beam lock` switch is on) and `unlock_beam()` on STT VAD end and when the pipeline ends. `get_azimuth_degrees()`
 returns the cached azimuth with no bus access; the hook publishes it once per wake word to the disabled-by-default
-`voice_direction` sensor. Never stream it from the 10 Hz poll.
+`voice_direction` sensor. Never stream it from the 10 Hz poll. `control_leds` in `packages/xvf3800/leds.yaml` runs
+that poll only at waiting and listening, and at idle only if `Beam lock` is on: a DSP read near an LED write can
+corrupt the ring colors (issue #115). So `voice_direction` gets a value only with `Beam lock` on. The `Beam lock`
+switch runs `control_leds`, so the poll follows the switch.
 
 ### XVF3800: DFU firmware update
 
@@ -253,18 +284,37 @@ or the component fails; on a mismatch `setup()` starts the update itself (`start
 firmware, update the binary, the `version`, and the `md5` together. Then read the four output level registers again and
 update the levels in `AIC3104::apply_output_gain_()`.
 
+The version check cannot see the I2S role. Seeed ships `i2s_master_v1.0.9_48k` (the one we embed) and
+`i2s_slave_v1.0.9_16k`, and both report 1.0.9. A chip with the slave build is never updated. Nothing drives the I2S
+clocks, so the wake word never fires and every speaker write logs `Partial DMA write (0 of ... bytes)`. I2C still
+works, so the LEDs, mute and `DSP Status: OK` look normal (issue #118). The fix is the `Reflash DSP firmware` button
+in `packages/xvf3800/hardware.yaml`, which calls `respeaker_xvf3800.flash` without a version check. No control command
+reports the I2S role, and we do not detect the slave build automatically on purpose.
+
+After boot, `can_proceed()` does not keep other code off the bus during that flash. Every poll and every LED write
+returns early while `is_updating()` is true. A new poll must do the same. A second `start_dfu_update()` during an
+update does nothing.
+
 ### XVF3800: LED ring and mute button
 
 The ring is 12 RGB LEDs written as one 12-entry `uint32_t` array through `set_led_ring()`. All animation is YAML in
 `packages/xvf3800/leds.yaml`: a 50 ms `interval` dispatches on the `current_led_effect` global to one of the
 `update_*_effect` scripts. `set_led_ring()` uses cmd 19 from XMOS firmware 1.0.8 on, cmd 18 before.
+For 20 ms after each LED write the polls wait (`led_quiet_remaining_ms()`) instead of reading, because a read while
+the DSP drives the ring can corrupt the colors on the LEDs (issue #115). A new poll must do the same.
+
+Each frame that the DSP sends to the ring can show a wrong color, also with no I2C traffic (issue #115). So
+`set_led_ring()` sends a frame only when it changes, plus one re-send 1 s after it stops changing. Do not add a
+periodic re-send: in 2026.11.3 a 1 Hz re-send made an idle dark ring flash. If the ring stays dark until the
+re-send, `set_led_ring()` sets GPO X0D33 low, which cuts the power of the ring. It sets X0D33 high before the next
+lit frame. A dark frame inside an animation does not change the power.
 
 The `LED Ring` light (`platform: rgb`) does not write the LEDs; it drives the animation engine. Its three template
 outputs are stubs on purpose. The light's `on_state` is the **single writer** of the `user_led_ring_*`, `user_idle_effect`,
 and `user_idle_speed` globals; the preset select and the `set_led_color` action call `id(led_ring_light).make_call()`. The
 light owns the idle branch of `control_leds` only. A light change sets `led_force_update` to demand a repaint.
 
-The DSP keeps its built-in mute action. `MuteButtonBinarySensor` (`mute_button`, 50 ms poll) only reads the button
+The DSP keeps its built-in mute action. `MuteButtonBinarySensor` (`mute_button`, 200 ms poll) only reads the button
 (`GPI_VALUE_ALL`, resid 36, cmd 6, bit 0, low while pressed on firmware 1.0.9). `packages/xvf3800/hardware.yaml` uses it
 for the Voice PE factory reset hold. Do not set `MUTE_FUNCTION_ENABLE` to 0: the hardware mute must keep working when
 the ESP misbehaves.

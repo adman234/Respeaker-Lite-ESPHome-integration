@@ -134,14 +134,18 @@ respeaker_xvf3800:
     # One non-blocking read per poll. The DSP answers CTRL_WAIT during silence;
     # the next poll is the retry, so keep this fast enough to track a speaker.
     # This poll is also the azimuth source for beam lock. Set update_interval to
-    # never, and the Beam lock switch stops working.
+    # never, and the Beam lock switch stops working. control_leds in leds.yaml
+    # runs it only while waiting and listening, and at idle only with Beam
+    # lock on (issue #115).
     update_interval: 100ms
   # The DSP mutes the microphones on a press by itself. The ESP reads the button
   # only for the factory reset hold and for Improv BLE authorization.
+  # 200 ms is enough for both. Every read near an LED write can corrupt the
+  # ring colours (issue #115), so do not poll faster.
   mute_button:
     id: mute_button
     internal: true
-    update_interval: 50ms
+    update_interval: 200ms
     on_release:
       - if:
           condition:
@@ -206,6 +210,18 @@ text_sensor:
     entity_category: diagnostic
     icon: "mdi:chip"
     update_interval: never
+
+button:
+  # Flashes the embedded DSP firmware even when the versions match. Seeed ships
+  # an I2S slave build with the same version (1.0.9). With it, nothing drives
+  # the I2S clocks: no wake word, and every speaker write is 0 bytes (issue #118).
+  - platform: template
+    name: "Reflash DSP firmware"
+    entity_category: diagnostic
+    disabled_by_default: true
+    icon: "mdi:chip"
+    on_press:
+      - respeaker_xvf3800.flash:
 
 audio_dac:
   - platform: aic3104
