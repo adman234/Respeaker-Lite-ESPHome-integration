@@ -188,9 +188,9 @@ respeaker_xvf3800:
           - lambda: id(factory_reset_phase) = 2;
           - script.execute: control_leds
   firmware:
-    url: https://github.com/formatBCE/Respeaker-ESPHome-integration/raw/${respeaker_lite_ref}/respeaker_xvf3800_i2s_master_v1.0.9_48k.bin
-    version: "1.0.9"
-    md5: b62766ccf8fbbaf924d0d13beace495b
+    url: https://github.com/formatBCE/Respeaker-ESPHome-integration/raw/${respeaker_lite_ref}/respeaker_xvf3800_i2s_master_v1.1.0_48k.bin
+    version: "1.1.0"
+    md5: e0accab3328f26905ec904d448bdd475
     on_error:
       - lambda: id(dsp_status).publish_state("Update failed");
 
