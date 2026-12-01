@@ -76,7 +76,7 @@ binaries, so it also proves that all URLs and the MD5 checksums are correct.
   (`sounds/LICENSE.md` holds the attribution and the ffmpeg command). `core/voice-assistant.yaml` and `core/controls.yaml`
   get them at `${satellite_core_ref}`. Keep them Opus: both media player pipelines are `format: FLAC`, so no MP3 file
   means no MP3 decoder in the build. A new MP3 or WAV sound adds that decoder back.
-- `respeaker_lite_i2s_dfu_firmware_48k_v1.1.0.bin`, `respeaker_xvf3800_i2s_master_v1.0.9_48k.bin` — the XMOS firmware
+- `respeaker_lite_i2s_dfu_firmware_48k_v1.1.0.bin`, `respeaker_xvf3800_i2s_master_v1.1.0_48k.bin` — the XMOS firmware
   that each device flashes to itself.
 - `blueprints/automation/formatbce/` — Home Assistant automation blueprints, imported by raw GitHub URL.
 - `readme/` — user documentation of the shared features. `readme/<device>/` and `casing/<device>/` — the documentation
@@ -284,8 +284,8 @@ or the component fails; on a mismatch `setup()` starts the update itself (`start
 firmware, update the binary, the `version`, and the `md5` together. Then read the four output level registers again and
 update the levels in `AIC3104::apply_output_gain_()`.
 
-The version check cannot see the I2S role. Seeed ships `i2s_master_v1.0.9_48k` (the one we embed) and
-`i2s_slave_v1.0.9_16k`, and both report 1.0.9. A chip with the slave build is never updated. Nothing drives the I2S
+The version check cannot see the I2S role. Seeed ships `i2s_master_v1.0.9_48k` and `i2s_slave_v1.0.9_16k`, and
+both report 1.0.9. A chip with a slave build of the embedded version is never updated. Nothing drives the I2S
 clocks, so the wake word never fires and every speaker write logs `Partial DMA write (0 of ... bytes)`. I2C still
 works, so the LEDs, mute and `DSP Status: OK` look normal (issue #118). The fix is the `Reflash DSP firmware` button
 in `packages/xvf3800/hardware.yaml`, which calls `respeaker_xvf3800.flash` without a version check. No control command
