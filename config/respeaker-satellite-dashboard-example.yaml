@@ -4,7 +4,7 @@ substitutions:
   # Keep the name respeaker_lite_ref. The packages read it to select the
   # components, the firmware, and the sounds. Under another name, they use
   # their own default release.
-  respeaker_lite_ref: 2026.12.0
+  respeaker_lite_ref: 2026.12.1
 
 packages:
   respeaker-satellite: github://formatBCE/Respeaker-ESPHome-integration/config/common/respeaker-satellite-base.yaml@${respeaker_lite_ref}
