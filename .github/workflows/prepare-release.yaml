@@ -1,8 +1,9 @@
 name: Prepare release
 
 # Sets the next version in every file that pins it, on a release/<version>
-# branch from main, and opens a draft pull request. Merging that pull request
-# runs release.yaml, which publishes the version.
+# branch, and opens a draft pull request. Merging that pull request runs
+# release.yaml, which publishes the version. "Use workflow from" selects the
+# channel: main gives a stable version, beta gives a beta version.
 #
 # Needs "Allow GitHub Actions to create and approve pull requests" in
 # Settings > Actions > General.
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, for example 2026.11.3. Empty: the next one after the latest tag"
+        description: "Version, for example 2026.11.3 or 2026.11.3b1. Empty: the next one after the latest tag"
         required: false
         default: ""
 
@@ -29,7 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
           # All tags and history: the version and the change list need them.
           fetch-depth: 0
 
@@ -37,28 +37,51 @@ jobs:
         id: version
         env:
           INPUT: ${{ inputs.version }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          LAST=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          case "$BRANCH" in
+            main) CHANNEL=stable ;;
+            beta) CHANNEL=beta ;;
+            *) echo "::error::Run this workflow from main or beta, not from $BRANCH."; exit 1 ;;
+          esac
+          LAST=$(bash .github/scripts/latest-tag.sh stable)
           test -n "$LAST" || { echo "::error::No release tag found."; exit 1; }
           MONTH=$(date -u +%Y.%-m)
-          if [ -n "$INPUT" ]; then
-            V=$INPUT
-          elif [ "${LAST%.*}" = "$MONTH" ]; then
-            V="$MONTH.$(( ${LAST##*.} + 1 ))"
+          # The next stable version. A beta is a beta of it.
+          if [ "${LAST%.*}" = "$MONTH" ]; then
+            NEXT="$MONTH.$(( ${LAST##*.} + 1 ))"
           else
-            V="$MONTH.0"
+            NEXT="$MONTH.0"
+          fi
+          PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)'
+
+          if [ "$CHANNEL" = beta ]; then
+            if [ -z "$INPUT" ]; then
+              N=$(git tag --list "${NEXT}b*" | sed 's/.*b//' | { grep -xE '[0-9]+' || true; } | sort -n | tail -n1)
+              INPUT="${NEXT}b$(( ${N:-0} + 1 ))"
+            fi
+            V=$INPUT
+            PATTERN="${PATTERN}b[1-9][0-9]*\$" EXAMPLE=2026.11.3b1
+            # Changes since the latest release on this branch, beta or stable.
+            SINCE=$(git describe --tags --abbrev=0 --match '[0-9]*' HEAD)
+          else
+            V=${INPUT:-$NEXT}
+            PATTERN="${PATTERN}\$" EXAMPLE=2026.11.3
+            SINCE=$LAST
           fi
 
-          echo "$V" | grep -qE '^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$' \
-            || { echo "::error::'$V' is not a version like 2026.11.3."; exit 1; }
+          echo "$V" | grep -qE "$PATTERN" \
+            || { echo "::error::'$V' is not a $CHANNEL version like $EXAMPLE."; exit 1; }
           if git rev-parse -q --verify "refs/tags/$V" > /dev/null; then
             echo "::error::Release $V exists."; exit 1
           fi
-          if [ "$(printf '%s\n' "$LAST" "$V" | sort -V | tail -n1)" != "$V" ]; then
-            echo "::error::$V is older than the latest release $LAST."; exit 1
+          # A beta must be a beta of a version after the latest stable release.
+          BASE=${V%b*}
+          if [ "$BASE" = "$LAST" ] || [ "$(printf '%s\n' "$LAST" "$BASE" | sort -V | tail -n1)" != "$BASE" ]; then
+            echo "::error::$V is not newer than the latest release $LAST."; exit 1
           fi
-          if [ "$(git rev-list --count "$LAST..HEAD")" -eq 0 ]; then
-            echo "::error::main has no change since $LAST."; exit 1
+          if [ "$(git rev-list --count "$SINCE..HEAD")" -eq 0 ]; then
+            echo "::error::$BRANCH has no change since $SINCE."; exit 1
           fi
           if git ls-remote --exit-code --heads origin "release/$V" > /dev/null; then
             echo "::error::Branch release/$V exists. Delete it or merge its pull request."; exit 1
@@ -66,15 +89,17 @@ jobs:
 
           echo "Release $V after $LAST."
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "last=$LAST" >> "$GITHUB_OUTPUT"
+          echo "last=$SINCE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Set the version
         env:
           V: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ steps.version.outputs.branch }}
         run: |
           bash .github/scripts/release-version.sh bump "$V"
           if git diff --quiet; then
-            echo "::error::main already holds $V. Run release.yaml by hand to publish it."; exit 1
+            echo "::error::$BRANCH already holds $V. Run release.yaml by hand to publish it."; exit 1
           fi
           git diff --stat
 
@@ -82,6 +107,7 @@ jobs:
         env:
           V: ${{ steps.version.outputs.version }}
           LAST: ${{ steps.version.outputs.last }}
+          BRANCH: ${{ steps.version.outputs.branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
@@ -97,8 +123,8 @@ jobs:
             echo
             echo "## Changes since $LAST"
             echo
-            git log --no-merges --format='- %s (%h)' "$LAST..origin/main"
+            git log --no-merges --format='- %s (%h)' "$LAST..origin/$BRANCH"
           } > "$RUNNER_TEMP/body.md"
 
-          gh pr create --draft --base main --head "release/$V" \
+          gh pr create --draft --base "$BRANCH" --head "release/$V" \
             --title "Release $V" --body-file "$RUNNER_TEMP/body.md"

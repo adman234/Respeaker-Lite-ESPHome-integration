@@ -57,7 +57,9 @@ Changes to the package reach a device on its next build; use Clean build files i
 ESPHome dashboard to skip the one-day refresh.
 
 For upstream's own pin mapping, use `config/respeaker-satellite-dashboard-example.yaml`
-instead, as described in formatBCE's repo.
+instead, as described in formatBCE's repo. Upstream's configs can also use beta versions
+of the next release and the experimental Voice Incubator firmware: read
+[Firmware channels](readme/firmware-channel.md).
 
 ## Hardware preparation (from upstream)
 

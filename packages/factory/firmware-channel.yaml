@@ -1,0 +1,58 @@
+# Firmware channel of the factory firmware: Stable, Beta or Incubator.
+#
+# Only the factory build includes this package. It needs `update_http_request`,
+# which ewt-gen adds in the release workflow. The factory configs keep the
+# include commented out, and the release workflow uncomments it.
+#
+# ewt-gen first validates the factory config alone, without its update block.
+# So the lambdas use the C++ variable `update_http_request` instead of
+# `id(update_http_request)` or a YAML id reference: ESPHome checks those during
+# validation, but the C++ name must exist only at compile time.
+#
+# vars:
+#   device: the Pages subpath of the device (lite, xvf3800, koala)
+#
+# Stable reads <device>/manifest.json, Beta <device>/beta/manifest.json, and
+# Incubator <device>/incubator/manifest.json. The incubator firmware includes
+# this package too, so a device can come back.
+# Home Assistant offers only a newer version, so a move to an older version
+# (Beta to Stable) or to Incubator (2026.12.1-incubator is older than
+# 2026.12.1) needs the `Install firmware` button.
+
+select:
+  - platform: template
+    id: firmware_channel
+    name: Firmware channel
+    icon: mdi:source-branch
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # The device stores the index of the option. Add a new channel at the end,
+    # never reorder or remove one.
+    options:
+      - Stable
+      - Beta
+      - Incubator (EXPERIMENTAL)
+    initial_option: Stable
+    on_value:
+      # Also runs at boot with the restored option, before the first check.
+      - lambda: |-
+          // The subpath of each option, in the order of the options.
+          static const char *const SUBPATHS[] = {"", "/beta", "/incubator"};
+          update_http_request->set_source_url(
+              std::string("https://formatbce.github.io/Respeaker-ESPHome-integration/${device}") +
+              SUBPATHS[i] + "/manifest.json");
+      - if:
+          condition: wifi.connected
+          then:
+            - lambda: update_http_request->update();
+
+button:
+  - platform: template
+    id: install_firmware
+    name: Install firmware
+    icon: mdi:download
+    entity_category: config
+    on_press:
+      # The device sees any other version as an update, also an older one.
+      - lambda: update_http_request->perform(false);

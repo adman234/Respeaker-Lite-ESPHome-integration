@@ -55,7 +55,6 @@ To build the same firmware yourself, run `esphome run config/respeaker-satellite
 The device has feature parity with Voice PE. Pretty much everything works same way, except volume control (solved in [Koala Satellite](/readme/koala/README.md)).
 There are some additional things i've added for convenience:
 - switches to turn off button sounds, mute/unmute sounds;
-- sensors for next device timer properties (time is updated once per 5 sec, name is available if set);
 - TTS URI event `esphome.tts_uri`, sent to Home Assistant every time there's voice response (check out example automation to redirect response to other media player [here](/readme/tts_uri.md));
 - STT text event `esphome.stt_text`, sent every time there's text of response available (you may use it to display readable response on your dashboard, for example);
 - daily alarm functionality, read more on it [here](/readme/alarms.md);
@@ -73,6 +72,8 @@ To update a device that you built yourself:
 2. Install the configuration on the device again.
 
 Use `main` only to test new code. A change in `main` can break the build or the device. To get the newest code before a release, set `respeaker_lite_ref` to `main`.
+
+To use a beta version or the experimental incubator firmware, read [Firmware channels](/readme/firmware-channel.md). The procedure is different for a device from the web installer and for a device that you build yourself.
 
 ## Change the configuration
 The firmware is a set of packages in the [packages](/packages) directory:

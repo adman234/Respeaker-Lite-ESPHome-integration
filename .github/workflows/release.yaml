@@ -1,14 +1,20 @@
 name: Release
 
-# A push to main that changes esphome.project.version in packages/lite/device.yaml
-# publishes that version for every device: the factory firmware and the
-# manifests on GitHub Pages (one subpath per device), and one GitHub release
-# with a tag. A push without a new version does nothing. Run it by hand to add a
-# summary for the update entity.
+# A push to main or beta that changes esphome.project.version in
+# packages/lite/device.yaml publishes that version for every device: the factory
+# firmware and the manifests on GitHub Pages (one subpath per device), and one
+# GitHub release with a tag. A push without a new version does nothing. Run it by
+# hand to add a summary for the update entity.
+#
+# Channels: main publishes stable versions (2026.12.1) to <device>/, beta
+# publishes beta versions (2026.12.1b1) as prereleases to <device>/beta/. The
+# beta manifest gives the newer of the latest beta and the latest stable.
+# A stable run also builds the experimental Voice Incubator firmware of each
+# device, as version <version>-incubator, to <device>/incubator/.
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
     paths:
       - packages/lite/device.yaml
   workflow_dispatch:
@@ -42,6 +48,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
+      channel: ${{ steps.channel.outputs.channel }}
+      subpath: ${{ steps.channel.outputs.subpath }}
+      firmwares: ${{ steps.channel.outputs.firmwares }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +73,36 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check the version of the channel
+        id: channel
+        if: steps.version.outputs.release == 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            main)
+              CHANNEL=stable SUBPATH= FIRMWARES='["assist","incubator"]'
+              PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$' EXAMPLE=2026.12.1 ;;
+            beta)
+              CHANNEL=beta SUBPATH=/beta FIRMWARES='["assist"]'
+              PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)b[1-9][0-9]*$' EXAMPLE=2026.12.1b1 ;;
+            *) echo "::error::Publish from main or beta, not from $GITHUB_REF_NAME."; exit 1 ;;
+          esac
+          echo "$V" | grep -qE "$PATTERN" \
+            || { echo "::error::$GITHUB_REF_NAME publishes versions like $EXAMPLE, not $V."; exit 1; }
+          if [ "$CHANNEL" = beta ]; then
+            # A beta of a released version is older than that release, so the
+            # beta manifest would never give it.
+            STABLE=$(bash .github/scripts/latest-tag.sh stable)
+            BASE=${V%b*}
+            if [ "$BASE" = "$STABLE" ] || [ "$(printf '%s\n' "$STABLE" "$BASE" | sort -V | tail -n1)" != "$BASE" ]; then
+              echo "::error::Beta $V is not newer than the stable release $STABLE."; exit 1
+            fi
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "subpath=$SUBPATH" >> "$GITHUB_OUTPUT"
+          echo "firmwares=$FIRMWARES" >> "$GITHUB_OUTPUT"
+
       - name: Check that the release is consistent
         if: steps.version.outputs.release == 'true'
         env:
@@ -78,23 +117,41 @@ jobs:
       # One version for all devices: a failed device stops the release.
       fail-fast: true
       matrix:
+        device: [lite, xvf3800, koala]
+        # assist: the Home Assistant firmware of the channel. incubator: the
+        # Voice Incubator firmware, stable runs only.
+        firmware: ${{ fromJSON(needs.prepare.outputs.firmwares) }}
         include:
           - device: lite
             factory: config/respeaker-satellite-factory.yaml
             import: config/common/respeaker-satellite-base.yaml
+            incubator_factory: config/respeaker-satellite-incubator-factory.yaml
+            incubator_import: config/common/respeaker-satellite-incubator-base.yaml
             title: Respeaker Lite Satellite
           - device: xvf3800
             factory: config/respeaker-xvf-satellite-factory.yaml
             import: config/common/respeaker-xvf-satellite-base.yaml
+            incubator_factory: config/respeaker-xvf-satellite-incubator-factory.yaml
+            incubator_import: config/common/respeaker-xvf-satellite-incubator-base.yaml
             title: Respeaker XVF3800 Satellite
           - device: koala
             factory: config/koala-satellite.yaml
             import: config/common/koala-base.yaml
+            incubator_factory: config/koala-incubator-satellite.yaml
+            incubator_import: config/common/koala-incubator-base.yaml
             title: Koala Satellite
     env:
       V: ${{ needs.prepare.outputs.version }}
       DEVICE: ${{ matrix.device }}
-      FACTORY_YAML: ${{ matrix.factory }}
+      # The incubator firmware has its own version, so that a device sees a
+      # move between it and the other firmware as an update.
+      FW_VERSION: ${{ needs.prepare.outputs.version }}${{ matrix.firmware == 'incubator' && '-incubator' || '' }}
+      # <device><SUBPATH> on Pages, and the artifact name site-<SITE>.
+      SUBPATH: ${{ matrix.firmware == 'incubator' && '/incubator' || needs.prepare.outputs.subpath }}
+      SITE: ${{ matrix.device }}${{ matrix.firmware == 'incubator' && '-incubator' || '' }}
+      FACTORY_YAML: ${{ matrix.firmware == 'incubator' && matrix.incubator_factory || matrix.factory }}
+      IMPORT_FILE: ${{ matrix.firmware == 'incubator' && matrix.incubator_import || matrix.import }}
+      TITLE: ${{ matrix.title }}${{ matrix.firmware == 'incubator' && ' (Incubator)' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -114,26 +171,32 @@ jobs:
         # below still pins adopted devices to the tag.
         run: sed -i -E "s/^(  respeaker_lite_ref:).*/\1 $GITHUB_SHA/" "$FACTORY_YAML"
 
+      - name: Add the firmware channel select
+        # The package needs update_http_request, which only ewt-gen adds. So
+        # the factory configs keep the include commented out.
+        run: |
+          sed -i -E 's/^  # (firmware_channel: )/  \1/' "$FACTORY_YAML"
+          grep -qE '^  firmware_channel: ' "$FACTORY_YAML" \
+            || { echo "::error file=$FACTORY_YAML::No firmware_channel include."; exit 1; }
+
       - name: Build the factory and OTA firmware, and the site
         env:
           SUMMARY: ${{ inputs.summary }}
-          IMPORT_FILE: ${{ matrix.import }}
-          TITLE: ${{ matrix.title }}
         run: |
           uvx "ewt-gen@$EWT_GEN_VERSION" "$FACTORY_YAML" \
             --output dist \
-            --publish-url "$SITE_URL/$DEVICE" \
-            --fw-version "$V" \
+            --publish-url "$SITE_URL/$DEVICE$SUBPATH" \
+            --fw-version "$FW_VERSION" \
             --import-url "github://$REPO/$IMPORT_FILE@$V" \
             --release-url "https://github.com/$REPO/releases/tag/$V" \
-            --release-summary "${SUMMARY:-$TITLE $V}"
+            --release-summary "${SUMMARY:-$TITLE $FW_VERSION}"
           ls -la dist/
 
       - name: Check the update source
         # Devices follow this URL after the update, so a wrong value strands them.
         run: |
           F="${FACTORY_YAML%.yaml}.factory.yaml"
-          WANT="$SITE_URL/$DEVICE/manifest.json"
+          WANT="$SITE_URL/$DEVICE$SUBPATH/manifest.json"
           if ! grep -qxF "    source: $WANT" "$F"; then
             echo "::error file=$F::The update source is not $WANT."
             cat "$F"
@@ -144,7 +207,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, os, pathlib
-          v = os.environ["V"]
+          v = os.environ["FW_VERSION"]
           m = json.loads(pathlib.Path("dist/manifest.json").read_text())
           assert m["version"] == v, f"manifest version {m['version']} is not {v}"
           b = m["builds"][0]
@@ -157,32 +220,82 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: site-${{ matrix.device }}
+          name: site-${{ env.SITE }}
           path: dist/
 
   publish-pages:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: site
+          sparse-checkout: |
+            site
+            .github/scripts
 
       - uses: actions/download-artifact@v4
         with:
           pattern: site-*
           path: artifacts/
 
-      - name: Put each device in its subpath
+      - name: Put each channel of each device in its subpath
+        # A deploy replaces the whole site. So this run adds the other channels
+        # from the site archives of their latest GitHub releases.
         run: |
           mkdir public
           cp site/index.html public/
-          for a in artifacts/site-*; do
-            cp -R "$a" "public/${a#artifacts/site-}"
-          done
+
+          # put <from: directory or release tag> <subpath under each device> [-incubator]
+          put() {
+            for a in artifacts/site-*; do
+              d=${a#artifacts/site-}
+              case "$d" in *-incubator) continue ;; esac
+              s=$d${3:-}
+              mkdir -p "public/$d$2"
+              if [ -d "$1" ]; then
+                cp -R "$1/site-$s/." "public/$d$2/"
+              elif gh release download "$1" --repo "$REPO" --pattern "site-$s.tar.gz" --dir "releases/$1"; then
+                tar -xzf "releases/$1/site-$s.tar.gz" -C "public/$d$2"
+              elif [ -n "${3:-}" ]; then
+                # Releases before the incubator channel have no incubator site.
+                echo "::warning::Release $1 has no site-$s.tar.gz. No $d$2 site."
+                rmdir "public/$d$2"
+              else
+                echo "::error::Release $1 has no site-$s.tar.gz. Publish a stable release first."; exit 1
+              fi
+            done
+          }
+
+          case "$CHANNEL" in
+            stable|beta) ;;
+            *) echo "::error::Unknown channel '$CHANNEL'."; exit 1 ;;
+          esac
+
+          if [ "$CHANNEL" = stable ]; then
+            put artifacts ""
+            put artifacts /incubator -incubator
+            # Beta gets this release, unless a beta of a later version exists.
+            BETA=$(bash .github/scripts/latest-tag.sh beta)
+            BASE=${BETA%b*}
+            if [ -n "$BETA" ] && [ "$BASE" != "$V" ] \
+                && [ "$(printf '%s\n' "$V" "$BASE" | sort -V | tail -n1)" = "$BASE" ]; then
+              put "$BETA" /beta
+            else
+              put artifacts /beta
+            fi
+          else
+            STABLE=$(bash .github/scripts/latest-tag.sh stable)
+            put "$STABLE" ""
+            put "$STABLE" /incubator -incubator
+            put artifacts /beta
+          fi
           find public -type f | sort
 
       - uses: actions/configure-pages@v5
@@ -197,21 +310,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
+      STABLE: ${{ needs.prepare.outputs.channel == 'stable' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: site-*
           path: artifacts/
 
-      - name: Name the binaries by device
+      - name: Name the binaries by device, and archive the sites
         # ewt-gen gives every device the same file names. The Pages manifests
         # use those names, so only the release copies get the device prefix.
+        # A later release of the other channel deploys the site archives again.
         run: |
           mkdir assets
           for a in artifacts/site-*; do
             for f in "$a"/firmware-*.bin; do
               cp "$f" "assets/${a#artifacts/site-}-$(basename "$f")"
             done
+            tar -czf "assets/${a#artifacts/}.tar.gz" -C "$a" .
           done
           ls -la assets/
 
@@ -223,5 +339,8 @@ jobs:
           name: ${{ env.V }}
           body: ${{ inputs.summary }}
           generate_release_notes: true
+          prerelease: ${{ env.STABLE != 'true' }}
+          make_latest: ${{ env.STABLE }}
           files: |
             assets/*.bin
+            assets/*.tar.gz

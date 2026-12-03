@@ -44,7 +44,6 @@ The device gives these entities to Home Assistant:
 | DSP Status | text sensor | Shows the result of the DSP firmware check at boot |
 | Current device time | text sensor | Shows the device clock |
 | Voice Direction | sensor | Shows the direction of the last wake word in degrees (disabled by default) |
-| Next timer, Next timer name | sensor, text sensor | Show the first active timer |
 | Media Player | media player | Plays announcements and media |
 | Restart, Factory Reset | button | Restart and factory reset |
 
@@ -92,7 +91,7 @@ Create a file for your device. The packages give all the other configuration.
 substitutions:
   name: respeaker-xvf3800-assistant
   friendly_name: reSpeaker XVF3800 Assistant
-  respeaker_lite_ref: 2026.12.0
+  respeaker_lite_ref: 2026.12.3
 
 packages:
   respeaker:
@@ -303,6 +302,10 @@ To update the device:
 
 Use `main` only to test new code. A change in `main` can break the build or the
 device. To get the newest code before a release, set `respeaker_lite_ref` to `main`.
+
+To use a beta version or the experimental incubator firmware, read
+[Firmware channels](/readme/firmware-channel.md). The procedure is different for
+a device from the web installer and for a device that you build yourself.
 
 **Note:** `esp32.framework.version` is `recommended`, so a new ESPHome release
 can still change the ESP-IDF version. A pinned `respeaker_lite_ref` does not give a
