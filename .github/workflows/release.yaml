@@ -46,8 +46,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
-      channel: ${{ steps.version.outputs.channel }}
-      subpath: ${{ steps.version.outputs.subpath }}
+      channel: ${{ steps.channel.outputs.channel }}
+      subpath: ${{ steps.channel.outputs.subpath }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +71,7 @@ jobs:
           fi
 
       - name: Check the version of the channel
+        id: channel
         if: steps.version.outputs.release == 'true'
         env:
           V: ${{ steps.version.outputs.version }}
@@ -246,6 +247,11 @@ jobs:
               fi
             done
           }
+
+          case "$CHANNEL" in
+            stable|beta) ;;
+            *) echo "::error::Unknown channel '$CHANNEL'."; exit 1 ;;
+          esac
 
           if [ "$CHANNEL" = stable ]; then
             put artifacts ""
