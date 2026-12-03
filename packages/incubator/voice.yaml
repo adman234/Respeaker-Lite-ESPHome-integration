@@ -24,7 +24,7 @@ substitutions:
   # packages/core/base.yaml. It also selects the incubator_timer component.
   # OHF-Voice/firmware-voice-incubator commit of the voice_incubator component:
   # "Replies at 48 kHz (protocol 3)".
-  voice_incubator_ref: 3db3ccd39d57f738543708b3da06321cf48a836d
+  voice_incubator_ref: ecfad0eea7d46bb56a7b649148a8bf777313be49
   # What the device tells the app it is (HELLO "model").
   incubator_model: respeaker
   # Gain of channel 1 for the wake word models and for the second capture.
