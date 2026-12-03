@@ -17,6 +17,9 @@ PLACES=(
   "config/respeaker-satellite-factory.yaml respeaker_lite_ref"
   "config/respeaker-xvf-satellite-factory.yaml respeaker_lite_ref"
   "config/koala-satellite.yaml respeaker_lite_ref"
+  "config/respeaker-satellite-incubator-factory.yaml respeaker_lite_ref"
+  "config/respeaker-xvf-satellite-incubator-factory.yaml respeaker_lite_ref"
+  "config/koala-incubator-satellite.yaml respeaker_lite_ref"
   "readme/xvf3800/README.md respeaker_lite_ref"
 )
 

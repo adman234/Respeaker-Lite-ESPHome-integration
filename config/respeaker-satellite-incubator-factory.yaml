@@ -1,0 +1,81 @@
+# =============================================================================
+# Respeaker Lite satellite — factory configuration, Voice Incubator firmware
+#
+# Firmware without credentials. The device gets Wi-Fi through Improv over BLE
+# or USB serial. Push the user button to authorize Improv BLE.
+#
+# For your own build with secrets, include
+# config/common/respeaker-satellite-incubator-base.yaml.
+#
+# EXPERIMENTAL: the Voice Incubator firmware. The device is a satellite of the
+# Voice Incubator app (https://github.com/OHF-Voice/app-voice-incubator), not of
+# Home Assistant Assist. The app keeps the wake words, the timers and the
+# alarms. The release workflow publishes it to <device>/incubator/.
+# =============================================================================
+
+substitutions:
+  # Release of this firmware. An adopted device imports the same release.
+  respeaker_lite_ref: 2026.12.1
+
+packages:
+  respeaker_satellite: !include common/respeaker-satellite-incubator-base.yaml
+  # The firmware channel select. It needs the update block below, so
+  # the release workflow uncomments this line. Uncomment it for a manual build.
+  # firmware_channel: !include { file: ../packages/factory/firmware-channel.yaml, vars: { device: lite } }
+  # BLE and Wi-Fi share the radio. Enable BLE again when Wi-Fi is lost.
+  ble_on_wifi_lost:
+    wifi:
+      on_disconnect:
+        - ble.enable:
+
+esphome:
+  name: respeaker-lite
+  friendly_name: ReSpeaker Lite
+  # Each device gets a unique name on the network.
+  name_add_mac_suffix: true
+
+dashboard_import:
+  package_import_url: github://formatBCE/Respeaker-ESPHome-integration/config/common/respeaker-satellite-incubator-base.yaml@${respeaker_lite_ref}
+  import_full_config: false
+
+wifi:
+  on_connect:
+    - delay: 5s
+    - ble.disable:
+    - script.execute: control_leds
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+
+# Commented out for auto-publishing: the release workflow builds this file with
+# ewt-gen, which adds these blocks. Uncomment them only for a manual build.
+
+# ota:
+#   - platform: http_request
+#     id: ota_http_request
+
+# http_request:
+
+# update:
+#   - platform: http_request
+#     id: update_http_request
+#     name: Firmware Update
+#     update_interval: 30min
+#     source: https://formatbce.github.io/Respeaker-ESPHome-integration/lite/manifest.json
+
+improv_serial:
+
+esp32_ble:
+
+improv_ble:
+  authorizer: user_button
+  on_start:
+    - lambda: id(improv_ble_in_progress) = true;
+    - script.execute: control_leds
+  on_provisioned:
+    - lambda: id(improv_ble_in_progress) = false;
+    - script.execute: control_leds
+  on_stop:
+    - lambda: id(improv_ble_in_progress) = false;
+    - script.execute: control_leds

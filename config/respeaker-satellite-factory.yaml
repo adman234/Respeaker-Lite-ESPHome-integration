@@ -13,7 +13,7 @@ substitutions:
 
 packages:
   respeaker_satellite: !include common/respeaker-satellite-base.yaml
-  # The Stable or Beta channel select. It needs the update block below, so
+  # The firmware channel select. It needs the update block below, so
   # the release workflow uncomments this line. Uncomment it for a manual build.
   # firmware_channel: !include { file: ../packages/factory/firmware-channel.yaml, vars: { device: lite } }
   # BLE and Wi-Fi share the radio. Disable BLE while Wi-Fi is up, and wait for

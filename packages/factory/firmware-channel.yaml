@@ -1,4 +1,4 @@
-# Firmware channel of the factory firmware: Stable or Beta.
+# Firmware channel of the factory firmware: Stable, Beta or Incubator.
 #
 # Only the factory build includes this package. It needs `update_http_request`,
 # which ewt-gen adds in the release workflow. The factory configs keep the
@@ -12,9 +12,12 @@
 # vars:
 #   device: the Pages subpath of the device (lite, xvf3800, koala)
 #
-# Stable reads <device>/manifest.json, Beta reads <device>/beta/manifest.json.
-# Home Assistant offers only a newer version, so a move from Beta to an older
-# Stable needs the `Install firmware` button.
+# Stable reads <device>/manifest.json, Beta <device>/beta/manifest.json, and
+# Incubator <device>/incubator/manifest.json. The incubator firmware includes
+# this package too, so a device can come back.
+# Home Assistant offers only a newer version, so a move to an older version
+# (Beta to Stable) or to Incubator (2026.12.1-incubator is older than
+# 2026.12.1) needs the `Install firmware` button.
 
 select:
   - platform: template
@@ -29,13 +32,16 @@ select:
     options:
       - Stable
       - Beta
+      - Incubator (EXPERIMENTAL)
     initial_option: Stable
     on_value:
       # Also runs at boot with the restored option, before the first check.
       - lambda: |-
-          update_http_request->set_source_url(i == 1
-              ? "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/beta/manifest.json"
-              : "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/manifest.json");
+          // The subpath of each option, in the order of the options.
+          static const char *const SUBPATHS[] = {"", "/beta", "/incubator"};
+          update_http_request->set_source_url(
+              std::string("https://formatbce.github.io/Respeaker-ESPHome-integration/${device}") +
+              SUBPATHS[i] + "/manifest.json");
       - if:
           condition: wifi.connected
           then:

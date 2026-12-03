@@ -9,6 +9,8 @@ name: Release
 # Channels: main publishes stable versions (2026.12.1) to <device>/, beta
 # publishes beta versions (2026.12.1b1) as prereleases to <device>/beta/. The
 # beta manifest gives the newer of the latest beta and the latest stable.
+# A stable run also builds the experimental Voice Incubator firmware of each
+# device, as version <version>-incubator, to <device>/incubator/.
 
 on:
   push:
@@ -48,6 +50,7 @@ jobs:
       release: ${{ steps.version.outputs.release }}
       channel: ${{ steps.channel.outputs.channel }}
       subpath: ${{ steps.channel.outputs.subpath }}
+      firmwares: ${{ steps.channel.outputs.firmwares }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,10 +81,10 @@ jobs:
         run: |
           case "$GITHUB_REF_NAME" in
             main)
-              CHANNEL=stable SUBPATH=
+              CHANNEL=stable SUBPATH= FIRMWARES='["assist","incubator"]'
               PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$' EXAMPLE=2026.12.1 ;;
             beta)
-              CHANNEL=beta SUBPATH=/beta
+              CHANNEL=beta SUBPATH=/beta FIRMWARES='["assist"]'
               PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)b[1-9][0-9]*$' EXAMPLE=2026.12.1b1 ;;
             *) echo "::error::Publish from main or beta, not from $GITHUB_REF_NAME."; exit 1 ;;
           esac
@@ -98,6 +101,7 @@ jobs:
           fi
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "subpath=$SUBPATH" >> "$GITHUB_OUTPUT"
+          echo "firmwares=$FIRMWARES" >> "$GITHUB_OUTPUT"
 
       - name: Check that the release is consistent
         if: steps.version.outputs.release == 'true'
@@ -113,24 +117,41 @@ jobs:
       # One version for all devices: a failed device stops the release.
       fail-fast: true
       matrix:
+        device: [lite, xvf3800, koala]
+        # assist: the Home Assistant firmware of the channel. incubator: the
+        # Voice Incubator firmware, stable runs only.
+        firmware: ${{ fromJSON(needs.prepare.outputs.firmwares) }}
         include:
           - device: lite
             factory: config/respeaker-satellite-factory.yaml
             import: config/common/respeaker-satellite-base.yaml
+            incubator_factory: config/respeaker-satellite-incubator-factory.yaml
+            incubator_import: config/common/respeaker-satellite-incubator-base.yaml
             title: Respeaker Lite Satellite
           - device: xvf3800
             factory: config/respeaker-xvf-satellite-factory.yaml
             import: config/common/respeaker-xvf-satellite-base.yaml
+            incubator_factory: config/respeaker-xvf-satellite-incubator-factory.yaml
+            incubator_import: config/common/respeaker-xvf-satellite-incubator-base.yaml
             title: Respeaker XVF3800 Satellite
           - device: koala
             factory: config/koala-satellite.yaml
             import: config/common/koala-base.yaml
+            incubator_factory: config/koala-incubator-satellite.yaml
+            incubator_import: config/common/koala-incubator-base.yaml
             title: Koala Satellite
     env:
       V: ${{ needs.prepare.outputs.version }}
-      SUBPATH: ${{ needs.prepare.outputs.subpath }}
       DEVICE: ${{ matrix.device }}
-      FACTORY_YAML: ${{ matrix.factory }}
+      # The incubator firmware has its own version, so that a device sees a
+      # move between it and the other firmware as an update.
+      FW_VERSION: ${{ needs.prepare.outputs.version }}${{ matrix.firmware == 'incubator' && '-incubator' || '' }}
+      # <device><SUBPATH> on Pages, and the artifact name site-<SITE>.
+      SUBPATH: ${{ matrix.firmware == 'incubator' && '/incubator' || needs.prepare.outputs.subpath }}
+      SITE: ${{ matrix.device }}${{ matrix.firmware == 'incubator' && '-incubator' || '' }}
+      FACTORY_YAML: ${{ matrix.firmware == 'incubator' && matrix.incubator_factory || matrix.factory }}
+      IMPORT_FILE: ${{ matrix.firmware == 'incubator' && matrix.incubator_import || matrix.import }}
+      TITLE: ${{ matrix.title }}${{ matrix.firmware == 'incubator' && ' (Incubator)' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -161,16 +182,14 @@ jobs:
       - name: Build the factory and OTA firmware, and the site
         env:
           SUMMARY: ${{ inputs.summary }}
-          IMPORT_FILE: ${{ matrix.import }}
-          TITLE: ${{ matrix.title }}
         run: |
           uvx "ewt-gen@$EWT_GEN_VERSION" "$FACTORY_YAML" \
             --output dist \
             --publish-url "$SITE_URL/$DEVICE$SUBPATH" \
-            --fw-version "$V" \
+            --fw-version "$FW_VERSION" \
             --import-url "github://$REPO/$IMPORT_FILE@$V" \
             --release-url "https://github.com/$REPO/releases/tag/$V" \
-            --release-summary "${SUMMARY:-$TITLE $V}"
+            --release-summary "${SUMMARY:-$TITLE $FW_VERSION}"
           ls -la dist/
 
       - name: Check the update source
@@ -188,7 +207,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, os, pathlib
-          v = os.environ["V"]
+          v = os.environ["FW_VERSION"]
           m = json.loads(pathlib.Path("dist/manifest.json").read_text())
           assert m["version"] == v, f"manifest version {m['version']} is not {v}"
           b = m["builds"][0]
@@ -201,7 +220,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: site-${{ matrix.device }}
+          name: site-${{ env.SITE }}
           path: dist/
 
   publish-pages:
@@ -227,23 +246,29 @@ jobs:
           path: artifacts/
 
       - name: Put each channel of each device in its subpath
-        # A deploy replaces the whole site. So this run adds the other channel
-        # from the site archives of its latest GitHub release.
+        # A deploy replaces the whole site. So this run adds the other channels
+        # from the site archives of their latest GitHub releases.
         run: |
           mkdir public
           cp site/index.html public/
 
-          # put <from: directory or release tag> <subpath under each device>
+          # put <from: directory or release tag> <subpath under each device> [-incubator]
           put() {
             for a in artifacts/site-*; do
               d=${a#artifacts/site-}
+              case "$d" in *-incubator) continue ;; esac
+              s=$d${3:-}
               mkdir -p "public/$d$2"
               if [ -d "$1" ]; then
-                cp -R "$1/site-$d/." "public/$d$2/"
+                cp -R "$1/site-$s/." "public/$d$2/"
+              elif gh release download "$1" --repo "$REPO" --pattern "site-$s.tar.gz" --dir "releases/$1"; then
+                tar -xzf "releases/$1/site-$s.tar.gz" -C "public/$d$2"
+              elif [ -n "${3:-}" ]; then
+                # Releases before the incubator channel have no incubator site.
+                echo "::warning::Release $1 has no site-$s.tar.gz. No $d$2 site."
+                rmdir "public/$d$2"
               else
-                gh release download "$1" --repo "$REPO" --pattern "site-$d.tar.gz" --dir "releases/$1" \
-                  || { echo "::error::Release $1 has no site-$d.tar.gz. Publish a stable release first."; exit 1; }
-                tar -xzf "releases/$1/site-$d.tar.gz" -C "public/$d$2"
+                echo "::error::Release $1 has no site-$s.tar.gz. Publish a stable release first."; exit 1
               fi
             done
           }
@@ -255,6 +280,7 @@ jobs:
 
           if [ "$CHANNEL" = stable ]; then
             put artifacts ""
+            put artifacts /incubator -incubator
             # Beta gets this release, unless a beta of a later version exists.
             BETA=$(bash .github/scripts/latest-tag.sh beta)
             BASE=${BETA%b*}
@@ -265,7 +291,9 @@ jobs:
               put artifacts /beta
             fi
           else
-            put "$(bash .github/scripts/latest-tag.sh stable)" ""
+            STABLE=$(bash .github/scripts/latest-tag.sh stable)
+            put "$STABLE" ""
+            put "$STABLE" /incubator -incubator
             put artifacts /beta
           fi
           find public -type f | sort

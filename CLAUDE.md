@@ -68,10 +68,14 @@ binaries, so it also proves that all URLs and the MD5 checksums are correct.
   authorizer is `user_button` on Lite and Koala and `mute_button` on XVF3800. The `ota: http_request` and `update:`
   blocks stay commented out on purpose: the release workflow builds these files with ewt-gen, which adds them. Do not
   uncomment them in a commit. The `firmware_channel` package include stays commented out for the same reason: it
-  needs `update_http_request` from ewt-gen, and the release workflow uncomments it.
-- `packages/factory/firmware-channel.yaml` — factory builds only: the `Firmware channel` select (`Stable`, `Beta`) calls
-  `set_source_url()` on `update_http_request`, and the `Install firmware` button calls `perform()`. Home
-  Assistant offers only a newer version, so the button is the way from a beta back to an older stable. The select
+  needs `update_http_request` from ewt-gen, and the release workflow uncomments it. The incubator factory configs
+  (`respeaker-satellite-incubator-factory.yaml`, `respeaker-xvf-satellite-incubator-factory.yaml`,
+  `koala-incubator-satellite.yaml`) are copies of these with the incubator common file and without the
+  `voice_assistant` wait for BLE. Keep the device name the same, so a device keeps its Home Assistant entry.
+- `packages/factory/firmware-channel.yaml` — factory builds only: the `Firmware channel` select (`Stable`, `Beta`,
+  `Incubator (EXPERIMENTAL)`) calls `set_source_url()` on `update_http_request` with the subpath of the option index,
+  and the `Install firmware` button calls `perform()`. Home Assistant offers only a newer version, so the button is the
+  way from a beta back to an older stable, and the way into Incubator (`2026.12.1-incubator` is older than `2026.12.1`). The select
   restores its option index: add a channel at the end only. ewt-gen runs `esphome config` on the factory config alone
   before it adds the update block, so the package must not name `update_http_request` in `id()` or in a YAML id
   reference. It uses the C++ variable `update_http_request->` in lambdas, which only the compile needs.
@@ -96,7 +100,9 @@ A second firmware makes each device a satellite of the Voice Incubator app (OHF-
 `voice_incubator` component replaces `voice_assistant` and `micro_wake_word`. The app keeps the wake words, the timers
 and the alarms. Its common files sit next to the main ones: `config/common/respeaker-satellite-incubator-base.yaml`,
 `respeaker-xvf-satellite-incubator-base.yaml`, `koala-incubator-base.yaml`. A user config selects it with that file in
-`files:`. The release workflow does not build it yet.
+`files:`. Each stable release also builds it, as version `<version>-incubator`, from the incubator factory configs
+to `<device>/incubator/`. Factory devices get it with the `Incubator (EXPERIMENTAL)` option of the `Firmware channel`
+select. Beta releases do not build it.
 
 The incubator common files keep `core/base.yaml`, the hardware packages and the device packages unchanged. The
 incubator packages replace the rest:
@@ -336,10 +342,11 @@ the ESP misbehaves.
   `micro_wake_word` and `voice_assistant` from the ESPHome commit that merged it, the same as Voice PE. Remove that
   `external_components` block when `min_version` becomes the first ESPHome release that includes the PR.
 - Releases use plain CalVer tags without a `v`, for example `2026.9.1`. One tag serves all devices. The new version goes
-  in eleven places:
+  in fourteen places:
   - the `respeaker_lite_ref` default in `packages/core/base.yaml`;
   - `esphome.project.version` in `packages/lite/device.yaml`, `packages/xvf3800/base.yaml`, `packages/koala/device.yaml`;
-  - `respeaker_lite_ref` in the three user examples and the three factory configs in `config/`;
+  - `respeaker_lite_ref` in the three user examples, the three factory configs and the three incubator factory configs
+    in `config/`;
   - `respeaker_lite_ref` in the example of `readme/xvf3800/README.md`.
 
   `.github/scripts/release-version.sh` holds that list. `check <version>` fails if a place holds another value.
@@ -355,17 +362,18 @@ the ESP misbehaves.
   `version` gives the next `b<N>` of the next stable version. A beta must be newer than the latest stable release.
   `.github/scripts/latest-tag.sh stable|beta` gives the latest tag of a channel. `sort -V` sorts `2026.12.1b1` after
   `2026.12.1`, so compare a beta by its base (`${tag%b*}`), never by `sort -V` across channels. A beta bump sets the
-  eleven places to the beta tag, so a merge of `beta` into `main` conflicts there; the next stable bump fixes them.
-- A Pages deploy replaces the whole site. So each release attaches `site-<device>.tar.gz`, and `publish-pages` takes
-  the other channel from the latest release of that channel: a beta run takes the stable sites, a stable run copies its
-  own sites to `beta/` unless a beta of a later version exists. Releases before 2026.12.1 have no archives, so the
+  fourteen places to the beta tag, so a merge of `beta` into `main` conflicts there; the next stable bump fixes them.
+- A Pages deploy replaces the whole site. So each release attaches `site-<device>.tar.gz` (a stable release also
+  `site-<device>-incubator.tar.gz`), and `publish-pages` takes the other channel from the latest release of that
+  channel: a beta run takes the stable and the incubator sites, a stable run copies its own sites to `beta/` unless a
+  beta of a later version exists. A stable release without incubator archives gives a beta run no `incubator/` site. Releases before 2026.12.1 have no archives, so the
   first release after that change must be stable.
 - The merge to `main` or `beta` starts `.github/workflows/release.yaml`: `prepare` reads the **first** `version:` line of
   `packages/lite/device.yaml`, checks that the tag does not exist, checks the version format of the branch, and runs
   `release-version.sh check`; `build` is a
-  matrix over `lite`, `xvf3800`, `koala`, installs the pinned `ESPHOME_VERSION`, points the factory config's
+  matrix over `lite`, `xvf3800`, `koala` and the firmwares of the channel (`assist`; stable runs also `incubator`), installs the pinned `ESPHOME_VERSION`, points the factory config's
   `respeaker_lite_ref` at the commit SHA (the tag does not exist yet), runs the pinned `ewt-gen` with
-  `--publish-url https://formatbce.github.io/Respeaker-ESPHome-integration/<device>` (beta: `<device>/beta`), and checks that the generated
+  `--publish-url https://formatbce.github.io/Respeaker-ESPHome-integration/<device>` (beta: `<device>/beta`, incubator: `<device>/incubator` with `--fw-version <version>-incubator`), and checks that the generated
   `update:` source is that device's manifest; `publish-pages` deploys the three sites in their subpaths plus
   `site/index.html`; `release` creates the tag and the GitHub release with the binaries (prefixed with the device), only
   after Pages succeeded. Pages must use "GitHub Actions" as its source. The `github-pages` environment must let `main` and
