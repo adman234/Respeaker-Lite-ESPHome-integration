@@ -1,8 +1,9 @@
 name: Prepare release
 
 # Sets the next version in every file that pins it, on a release/<version>
-# branch from main (stable) or beta, and opens a draft pull request. Merging
-# that pull request runs release.yaml, which publishes the version.
+# branch, and opens a draft pull request. Merging that pull request runs
+# release.yaml, which publishes the version. "Use workflow from" selects the
+# channel: main gives a stable version, beta gives a beta version.
 #
 # Needs "Allow GitHub Actions to create and approve pull requests" in
 # Settings > Actions > General.
@@ -10,11 +11,6 @@ name: Prepare release
 on:
   workflow_dispatch:
     inputs:
-      channel:
-        description: "stable releases main, beta releases the beta branch"
-        type: choice
-        options: [stable, beta]
-        default: stable
       version:
         description: "Version, for example 2026.11.3 or 2026.11.3b1. Empty: the next one after the latest tag"
         required: false
@@ -34,7 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.channel == 'beta' && 'beta' || 'main' }}
           # All tags and history: the version and the change list need them.
           fetch-depth: 0
 
@@ -42,9 +37,13 @@ jobs:
         id: version
         env:
           INPUT: ${{ inputs.version }}
-          CHANNEL: ${{ inputs.channel }}
-          BRANCH: ${{ inputs.channel == 'beta' && 'beta' || 'main' }}
+          BRANCH: ${{ github.ref_name }}
         run: |
+          case "$BRANCH" in
+            main) CHANNEL=stable ;;
+            beta) CHANNEL=beta ;;
+            *) echo "::error::Run this workflow from main or beta, not from $BRANCH."; exit 1 ;;
+          esac
           LAST=$(bash .github/scripts/latest-tag.sh stable)
           test -n "$LAST" || { echo "::error::No release tag found."; exit 1; }
           MONTH=$(date -u +%Y.%-m)

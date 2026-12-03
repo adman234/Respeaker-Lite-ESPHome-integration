@@ -4,6 +4,11 @@
 # which ewt-gen adds in the release workflow. The factory configs keep the
 # include commented out, and the release workflow uncomments it.
 #
+# ewt-gen first validates the factory config alone, without its update block.
+# So the lambdas use the C++ variable `update_http_request` instead of
+# `id(update_http_request)` or a YAML id reference: ESPHome checks those during
+# validation, but the C++ name must exist only at compile time.
+#
 # vars:
 #   device: the Pages subpath of the device (lite, xvf3800, koala)
 #
@@ -28,13 +33,13 @@ select:
     on_value:
       # Also runs at boot with the restored option, before the first check.
       - lambda: |-
-          id(update_http_request).set_source_url(i == 1
+          update_http_request->set_source_url(i == 1
               ? "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/beta/manifest.json"
               : "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/manifest.json");
       - if:
           condition: wifi.connected
           then:
-            - component.update: update_http_request
+            - lambda: update_http_request->update();
 
 button:
   - platform: template
@@ -44,5 +49,4 @@ button:
     entity_category: config
     on_press:
       # The device sees any other version as an update, also an older one.
-      - update.perform:
-          id: update_http_request
+      - lambda: update_http_request->perform(false);

@@ -70,9 +70,11 @@ binaries, so it also proves that all URLs and the MD5 checksums are correct.
   uncomment them in a commit. The `firmware_channel` package include stays commented out for the same reason: it
   needs `update_http_request` from ewt-gen, and the release workflow uncomments it.
 - `packages/factory/firmware-channel.yaml` — factory builds only: the `Firmware channel` select (`Stable`, `Beta`) calls
-  `set_source_url()` on `update_http_request`, and the `Install firmware` button calls `update.perform`. Home
+  `set_source_url()` on `update_http_request`, and the `Install firmware` button calls `perform()`. Home
   Assistant offers only a newer version, so the button is the way from a beta back to an older stable. The select
-  restores its option index: add a channel at the end only.
+  restores its option index: add a channel at the end only. ewt-gen runs `esphome config` on the factory config alone
+  before it adds the update block, so the package must not name `update_http_request` in `id()` or in a YAML id
+  reference. It uses the C++ variable `update_http_request->` in lambdas, which only the compile needs.
 - `esphome/components/` — `respeaker_lite` (XMOS control of the Lite board), `respeaker_xvf3800` (XMOS DSP hub),
   `aic3104` (codec), and `decimator` (the microphone platform: 48 kHz XMOS output to 16 kHz, 1 frame of 3; all devices).
 - `microwakeword/models/v2/` — the `kenobi` and `snooze` wake word models, served over raw GitHub URL at
@@ -349,7 +351,7 @@ the ESP misbehaves.
   with the changes since the latest tag. It needs "Allow GitHub Actions to create and approve pull requests" in the
   repository settings. Merge that pull request to publish.
 - Beta channel: the `beta` branch publishes beta versions such as `2026.12.2b1` (the ESPHome format) as GitHub
-  prereleases to `<device>/beta/`. Prepare release with `channel: beta` opens the pull request against `beta`; an empty
+  prereleases to `<device>/beta/`. Prepare release run from `beta` ("Use workflow from") opens the pull request against `beta`; an empty
   `version` gives the next `b<N>` of the next stable version. A beta must be newer than the latest stable release.
   `.github/scripts/latest-tag.sh stable|beta` gives the latest tag of a channel. `sort -V` sorts `2026.12.1b1` after
   `2026.12.1`, so compare a beta by its base (`${tag%b*}`), never by `sort -V` across channels. A beta bump sets the
