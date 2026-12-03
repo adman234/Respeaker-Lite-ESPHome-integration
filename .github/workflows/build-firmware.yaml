@@ -1,0 +1,129 @@
+name: Build firmware
+
+# Builds one firmware of one device: ewt-gen makes the factory and the OTA
+# images and the site for <device><subpath> on GitHub Pages, and this workflow
+# uploads that site as the artifact site-<site>. release.yaml and
+# release-incubator.yaml call it once for each device.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Tag of the release. Adopted devices import the config at this tag."
+        type: string
+        required: true
+      device:
+        type: string
+        required: true
+      factory:
+        description: "Factory config that ewt-gen builds"
+        type: string
+        required: true
+      import_file:
+        description: "Common file that an adopted device imports"
+        type: string
+        required: true
+      title:
+        type: string
+        required: true
+      subpath:
+        description: "Subpath under <device> on Pages: empty, /beta or /incubator"
+        type: string
+        default: ""
+      site:
+        description: "Artifact name after site-"
+        type: string
+        required: true
+      summary:
+        type: string
+        default: ""
+
+env:
+  REPO: formatBCE/Respeaker-ESPHome-integration
+  # Each device publishes to SITE_URL/<device>. Factory devices update from the
+  # manifest.json there, so never change a device's path.
+  SITE_URL: https://formatbce.github.io/Respeaker-ESPHome-integration
+  # Build tools. Raise them on purpose, so that a release is reproducible.
+  ESPHOME_VERSION: "2026.11.0"
+  EWT_GEN_VERSION: "1.6.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ inputs.version }}
+      DEVICE: ${{ inputs.device }}
+      SUBPATH: ${{ inputs.subpath }}
+      FACTORY_YAML: ${{ inputs.factory }}
+      IMPORT_FILE: ${{ inputs.import_file }}
+      TITLE: ${{ inputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the build tools
+        # ewt-gen uses the esphome on PATH, so this pins the ESPHome version.
+        run: pip install uv "esphome==$ESPHOME_VERSION"
+
+      - name: Point the build at this commit
+        # The components, the XMOS firmware, the wake word models, and the
+        # sounds come from this repository at respeaker_lite_ref. The tag does
+        # not exist yet, so the build uses the commit SHA. The prepare job
+        # checked that the committed value is the version, and --import-url
+        # below still pins adopted devices to the tag.
+        run: sed -i -E "s/^(  respeaker_lite_ref:).*/\1 $GITHUB_SHA/" "$FACTORY_YAML"
+
+      - name: Add the firmware channel select
+        # The package needs update_http_request, which only ewt-gen adds. So
+        # the factory configs keep the include commented out.
+        run: |
+          sed -i -E 's/^  # (firmware_channel: )/  \1/' "$FACTORY_YAML"
+          grep -qE '^  firmware_channel: ' "$FACTORY_YAML" \
+            || { echo "::error file=$FACTORY_YAML::No firmware_channel include."; exit 1; }
+
+      - name: Build the factory and OTA firmware, and the site
+        env:
+          SUMMARY: ${{ inputs.summary }}
+        run: |
+          uvx "ewt-gen@$EWT_GEN_VERSION" "$FACTORY_YAML" \
+            --output dist \
+            --publish-url "$SITE_URL/$DEVICE$SUBPATH" \
+            --fw-version "$V" \
+            --import-url "github://$REPO/$IMPORT_FILE@$V" \
+            --release-url "https://github.com/$REPO/releases/tag/$V" \
+            --release-summary "${SUMMARY:-$TITLE $V}"
+          ls -la dist/
+
+      - name: Check the update source
+        # Devices follow this URL after the update, so a wrong value strands them.
+        run: |
+          F="${FACTORY_YAML%.yaml}.factory.yaml"
+          WANT="$SITE_URL/$DEVICE$SUBPATH/manifest.json"
+          if ! grep -qxF "    source: $WANT" "$F"; then
+            echo "::error file=$F::The update source is not $WANT."
+            cat "$F"
+            exit 1
+          fi
+
+      - name: Check the manifest
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          v = os.environ["V"]
+          m = json.loads(pathlib.Path("dist/manifest.json").read_text())
+          assert m["version"] == v, f"manifest version {m['version']} is not {v}"
+          b = m["builds"][0]
+          for part in b["parts"]:
+              assert pathlib.Path("dist", part["path"]).is_file(), part
+          assert "ota" in b, "manifest has no ota entry, so devices cannot update"
+          assert pathlib.Path("dist", b["ota"]["path"]).is_file(), b["ota"]
+          print(json.dumps(m, indent=2))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-${{ inputs.site }}
+          path: dist/
