@@ -1,14 +1,18 @@
 name: Release
 
-# A push to main that changes esphome.project.version in packages/lite/device.yaml
-# publishes that version for every device: the factory firmware and the
-# manifests on GitHub Pages (one subpath per device), and one GitHub release
-# with a tag. A push without a new version does nothing. Run it by hand to add a
-# summary for the update entity.
+# A push to main or beta that changes esphome.project.version in
+# packages/lite/device.yaml publishes that version for every device: the factory
+# firmware and the manifests on GitHub Pages (one subpath per device), and one
+# GitHub release with a tag. A push without a new version does nothing. Run it by
+# hand to add a summary for the update entity.
+#
+# Channels: main publishes stable versions (2026.12.1) to <device>/, beta
+# publishes beta versions (2026.12.1b1) as prereleases to <device>/beta/. The
+# beta manifest gives the newer of the latest beta and the latest stable.
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
     paths:
       - packages/lite/device.yaml
   workflow_dispatch:
@@ -42,6 +46,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
+      channel: ${{ steps.version.outputs.channel }}
+      subpath: ${{ steps.version.outputs.subpath }}
     steps:
       - uses: actions/checkout@v4
 
@@ -63,6 +69,34 @@ jobs:
             echo "New version $V. Publishing."
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Check the version of the channel
+        if: steps.version.outputs.release == 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            main)
+              CHANNEL=stable SUBPATH=
+              PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$' EXAMPLE=2026.12.1 ;;
+            beta)
+              CHANNEL=beta SUBPATH=/beta
+              PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)b[1-9][0-9]*$' EXAMPLE=2026.12.1b1 ;;
+            *) echo "::error::Publish from main or beta, not from $GITHUB_REF_NAME."; exit 1 ;;
+          esac
+          echo "$V" | grep -qE "$PATTERN" \
+            || { echo "::error::$GITHUB_REF_NAME publishes versions like $EXAMPLE, not $V."; exit 1; }
+          if [ "$CHANNEL" = beta ]; then
+            # A beta of a released version is older than that release, so the
+            # beta manifest would never give it.
+            STABLE=$(bash .github/scripts/latest-tag.sh stable)
+            BASE=${V%b*}
+            if [ "$BASE" = "$STABLE" ] || [ "$(printf '%s\n' "$STABLE" "$BASE" | sort -V | tail -n1)" != "$BASE" ]; then
+              echo "::error::Beta $V is not newer than the stable release $STABLE."; exit 1
+            fi
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "subpath=$SUBPATH" >> "$GITHUB_OUTPUT"
 
       - name: Check that the release is consistent
         if: steps.version.outputs.release == 'true'
@@ -93,6 +127,7 @@ jobs:
             title: Koala Satellite
     env:
       V: ${{ needs.prepare.outputs.version }}
+      SUBPATH: ${{ needs.prepare.outputs.subpath }}
       DEVICE: ${{ matrix.device }}
       FACTORY_YAML: ${{ matrix.factory }}
     steps:
@@ -114,6 +149,14 @@ jobs:
         # below still pins adopted devices to the tag.
         run: sed -i -E "s/^(  respeaker_lite_ref:).*/\1 $GITHUB_SHA/" "$FACTORY_YAML"
 
+      - name: Add the firmware channel select
+        # The package needs update_http_request, which only ewt-gen adds. So
+        # the factory configs keep the include commented out.
+        run: |
+          sed -i -E 's/^  # (firmware_channel: )/  \1/' "$FACTORY_YAML"
+          grep -qE '^  firmware_channel: ' "$FACTORY_YAML" \
+            || { echo "::error file=$FACTORY_YAML::No firmware_channel include."; exit 1; }
+
       - name: Build the factory and OTA firmware, and the site
         env:
           SUMMARY: ${{ inputs.summary }}
@@ -122,7 +165,7 @@ jobs:
         run: |
           uvx "ewt-gen@$EWT_GEN_VERSION" "$FACTORY_YAML" \
             --output dist \
-            --publish-url "$SITE_URL/$DEVICE" \
+            --publish-url "$SITE_URL/$DEVICE$SUBPATH" \
             --fw-version "$V" \
             --import-url "github://$REPO/$IMPORT_FILE@$V" \
             --release-url "https://github.com/$REPO/releases/tag/$V" \
@@ -133,7 +176,7 @@ jobs:
         # Devices follow this URL after the update, so a wrong value strands them.
         run: |
           F="${FACTORY_YAML%.yaml}.factory.yaml"
-          WANT="$SITE_URL/$DEVICE/manifest.json"
+          WANT="$SITE_URL/$DEVICE$SUBPATH/manifest.json"
           if ! grep -qxF "    source: $WANT" "$F"; then
             echo "::error file=$F::The update source is not $WANT."
             cat "$F"
@@ -161,28 +204,64 @@ jobs:
           path: dist/
 
   publish-pages:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: site
+          sparse-checkout: |
+            site
+            .github/scripts
 
       - uses: actions/download-artifact@v4
         with:
           pattern: site-*
           path: artifacts/
 
-      - name: Put each device in its subpath
+      - name: Put each channel of each device in its subpath
+        # A deploy replaces the whole site. So this run adds the other channel
+        # from the site archives of its latest GitHub release.
         run: |
           mkdir public
           cp site/index.html public/
-          for a in artifacts/site-*; do
-            cp -R "$a" "public/${a#artifacts/site-}"
-          done
+
+          # put <from: directory or release tag> <subpath under each device>
+          put() {
+            for a in artifacts/site-*; do
+              d=${a#artifacts/site-}
+              mkdir -p "public/$d$2"
+              if [ -d "$1" ]; then
+                cp -R "$1/site-$d/." "public/$d$2/"
+              else
+                gh release download "$1" --repo "$REPO" --pattern "site-$d.tar.gz" --dir "releases/$1" \
+                  || { echo "::error::Release $1 has no site-$d.tar.gz. Publish a stable release first."; exit 1; }
+                tar -xzf "releases/$1/site-$d.tar.gz" -C "public/$d$2"
+              fi
+            done
+          }
+
+          if [ "$CHANNEL" = stable ]; then
+            put artifacts ""
+            # Beta gets this release, unless a beta of a later version exists.
+            BETA=$(bash .github/scripts/latest-tag.sh beta)
+            BASE=${BETA%b*}
+            if [ -n "$BETA" ] && [ "$BASE" != "$V" ] \
+                && [ "$(printf '%s\n' "$V" "$BASE" | sort -V | tail -n1)" = "$BASE" ]; then
+              put "$BETA" /beta
+            else
+              put artifacts /beta
+            fi
+          else
+            put "$(bash .github/scripts/latest-tag.sh stable)" ""
+            put artifacts /beta
+          fi
           find public -type f | sort
 
       - uses: actions/configure-pages@v5
@@ -197,21 +276,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
+      STABLE: ${{ needs.prepare.outputs.channel == 'stable' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: site-*
           path: artifacts/
 
-      - name: Name the binaries by device
+      - name: Name the binaries by device, and archive the sites
         # ewt-gen gives every device the same file names. The Pages manifests
         # use those names, so only the release copies get the device prefix.
+        # A later release of the other channel deploys the site archives again.
         run: |
           mkdir assets
           for a in artifacts/site-*; do
             for f in "$a"/firmware-*.bin; do
               cp "$f" "assets/${a#artifacts/site-}-$(basename "$f")"
             done
+            tar -czf "assets/${a#artifacts/}.tar.gz" -C "$a" .
           done
           ls -la assets/
 
@@ -223,5 +305,8 @@ jobs:
           name: ${{ env.V }}
           body: ${{ inputs.summary }}
           generate_release_notes: true
+          prerelease: ${{ env.STABLE != 'true' }}
+          make_latest: ${{ env.STABLE }}
           files: |
             assets/*.bin
+            assets/*.tar.gz

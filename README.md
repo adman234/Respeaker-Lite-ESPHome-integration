@@ -31,6 +31,9 @@ shows all releases. The `respeaker_lite_ref` substitution in your configuration 
 
 A release can have no changes for your device. Home Assistant then shows an update that changes nothing.
 
+Beta releases test the next release, for example `2026.12.2b1`. A device that you installed with the web installer can
+get them. Read [Firmware channel](readme/firmware-channel.md).
+
 ## Old repositories
 
 The XVF3800 firmware and the Koala firmware had their own repositories before. Their old releases stay there, so a

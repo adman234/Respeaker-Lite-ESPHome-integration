@@ -1,0 +1,48 @@
+# Firmware channel of the factory firmware: Stable or Beta.
+#
+# Only the factory build includes this package. It needs `update_http_request`,
+# which ewt-gen adds in the release workflow. The factory configs keep the
+# include commented out, and the release workflow uncomments it.
+#
+# vars:
+#   device: the Pages subpath of the device (lite, xvf3800, koala)
+#
+# Stable reads <device>/manifest.json, Beta reads <device>/beta/manifest.json.
+# Home Assistant offers only a newer version, so a move from Beta to an older
+# Stable needs the `Install firmware` button.
+
+select:
+  - platform: template
+    id: firmware_channel
+    name: Firmware channel
+    icon: mdi:source-branch
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # The device stores the index of the option. Add a new channel at the end,
+    # never reorder or remove one.
+    options:
+      - Stable
+      - Beta
+    initial_option: Stable
+    on_value:
+      # Also runs at boot with the restored option, before the first check.
+      - lambda: |-
+          id(update_http_request).set_source_url(i == 1
+              ? "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/beta/manifest.json"
+              : "https://formatbce.github.io/Respeaker-ESPHome-integration/${device}/manifest.json");
+      - if:
+          condition: wifi.connected
+          then:
+            - component.update: update_http_request
+
+button:
+  - platform: template
+    id: install_firmware
+    name: Install firmware
+    icon: mdi:download
+    entity_category: config
+    on_press:
+      # The device sees any other version as an update, also an older one.
+      - update.perform:
+          id: update_http_request

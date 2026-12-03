@@ -67,7 +67,12 @@ binaries, so it also proves that all URLs and the MD5 checksums are correct.
   serial, BLE off while Wi-Fi is up, `dashboard_import` of the common file at `${respeaker_lite_ref}`). The Improv
   authorizer is `user_button` on Lite and Koala and `mute_button` on XVF3800. The `ota: http_request` and `update:`
   blocks stay commented out on purpose: the release workflow builds these files with ewt-gen, which adds them. Do not
-  uncomment them in a commit.
+  uncomment them in a commit. The `firmware_channel` package include stays commented out for the same reason: it
+  needs `update_http_request` from ewt-gen, and the release workflow uncomments it.
+- `packages/factory/firmware-channel.yaml` — factory builds only: the `Firmware channel` select (`Stable`, `Beta`) calls
+  `set_source_url()` on `update_http_request`, and the `Install firmware` button calls `update.perform`. Home
+  Assistant offers only a newer version, so the button is the way from a beta back to an older stable. The select
+  restores its option index: add a channel at the end only.
 - `esphome/components/` — `respeaker_lite` (XMOS control of the Lite board), `respeaker_xvf3800` (XMOS DSP hub),
   `aic3104` (codec), and `decimator` (the microphone platform: 48 kHz XMOS output to 16 kHz, 1 frame of 3; all devices).
 - `microwakeword/models/v2/` — the `kenobi` and `snooze` wake word models, served over raw GitHub URL at
@@ -343,11 +348,22 @@ the ESP misbehaves.
   workflow checks the version, runs `bump` on a `release/<version>` branch from `main`, and opens a draft pull request
   with the changes since the latest tag. It needs "Allow GitHub Actions to create and approve pull requests" in the
   repository settings. Merge that pull request to publish.
-- The merge to `main` starts `.github/workflows/release.yaml`: `prepare` reads the **first** `version:` line of
-  `packages/lite/device.yaml`, checks that the tag does not exist and runs `release-version.sh check`; `build` is a
+- Beta channel: the `beta` branch publishes beta versions such as `2026.12.2b1` (the ESPHome format) as GitHub
+  prereleases to `<device>/beta/`. Prepare release with `channel: beta` opens the pull request against `beta`; an empty
+  `version` gives the next `b<N>` of the next stable version. A beta must be newer than the latest stable release.
+  `.github/scripts/latest-tag.sh stable|beta` gives the latest tag of a channel. `sort -V` sorts `2026.12.1b1` after
+  `2026.12.1`, so compare a beta by its base (`${tag%b*}`), never by `sort -V` across channels. A beta bump sets the
+  eleven places to the beta tag, so a merge of `beta` into `main` conflicts there; the next stable bump fixes them.
+- A Pages deploy replaces the whole site. So each release attaches `site-<device>.tar.gz`, and `publish-pages` takes
+  the other channel from the latest release of that channel: a beta run takes the stable sites, a stable run copies its
+  own sites to `beta/` unless a beta of a later version exists. Releases before 2026.12.1 have no archives, so the
+  first release after that change must be stable.
+- The merge to `main` or `beta` starts `.github/workflows/release.yaml`: `prepare` reads the **first** `version:` line of
+  `packages/lite/device.yaml`, checks that the tag does not exist, checks the version format of the branch, and runs
+  `release-version.sh check`; `build` is a
   matrix over `lite`, `xvf3800`, `koala`, installs the pinned `ESPHOME_VERSION`, points the factory config's
   `respeaker_lite_ref` at the commit SHA (the tag does not exist yet), runs the pinned `ewt-gen` with
-  `--publish-url https://formatbce.github.io/Respeaker-ESPHome-integration/<device>`, and checks that the generated
+  `--publish-url https://formatbce.github.io/Respeaker-ESPHome-integration/<device>` (beta: `<device>/beta`), and checks that the generated
   `update:` source is that device's manifest; `publish-pages` deploys the three sites in their subpaths plus
   `site/index.html`; `release` creates the tag and the GitHub release with the binaries (prefixed with the device), only
   after Pages succeeded. Pages must use "GitHub Actions" as its source. A push without a new version does nothing. Do not

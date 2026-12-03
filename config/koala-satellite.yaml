@@ -11,6 +11,9 @@ packages:
       on_disconnect:
         - ble.enable:
   koala-satellite: !include common/koala-base.yaml
+  # The Stable or Beta channel select. It needs the update block below, so
+  # the release workflow uncomments this line. Uncomment it for a manual build.
+  # firmware_channel: !include { file: ../packages/factory/firmware-channel.yaml, vars: { device: koala } }
 
 # Commented out for auto-publishing. Uncomment if build manually.
 
@@ -22,6 +25,7 @@ packages:
 
 # update:
 #   - platform: http_request
+#     id: update_http_request
 #     name: Firmware Update
 #     update_interval: 30min
 #     source: https://formatbce.github.io/Respeaker-ESPHome-integration/koala/manifest.json

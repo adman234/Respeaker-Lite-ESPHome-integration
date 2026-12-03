@@ -44,7 +44,6 @@ The device gives these entities to Home Assistant:
 | DSP Status | text sensor | Shows the result of the DSP firmware check at boot |
 | Current device time | text sensor | Shows the device clock |
 | Voice Direction | sensor | Shows the direction of the last wake word in degrees (disabled by default) |
-| Next timer, Next timer name | sensor, text sensor | Show the first active timer |
 | Media Player | media player | Plays announcements and media |
 | Restart, Factory Reset | button | Restart and factory reset |
 

@@ -43,11 +43,6 @@ substitutions:
 
 esphome:
   on_boot:
-    - priority: 375
-      then:
-        - sensor.template.publish:
-            id: next_timer
-            state: -1
     # After voice_incubator's own setup, which sets its configured volume.
     - priority: -100
       then:
@@ -217,17 +212,6 @@ switch:
     internal: true
     restore_mode: ALWAYS_OFF
 
-sensor:
-  - platform: template
-    id: next_timer
-    name: "Next timer"
-    update_interval: never
-    disabled_by_default: true
-    device_class: duration
-    unit_of_measurement: s
-    icon: "mdi:timer"
-    accuracy_decimals: 0
-
 text_sensor:
   - platform: template
     name: "Current device time"
@@ -253,10 +237,6 @@ interval:
             lambda: return id(is_timer_active);
           then:
             - script.execute: fetch_first_active_timer
-            - lambda: |-
-                const int left = id(first_active_timer).seconds_left;
-                if (left % 5 == 0)
-                  id(next_timer).publish_state(left);
 
 audio_file:
   - id: factory_reset_initiated_sound
@@ -530,9 +510,6 @@ voice_incubator:
           id(check_if_timers_active).execute();
           if (id(is_timer_active)) {
             id(fetch_first_active_timer).execute();
-            id(next_timer).publish_state(id(first_active_timer).seconds_left);
-          } else {
-            id(next_timer).publish_state(-1);
           }
           id(control_leds).execute();
         } else if (event_type == "timer_ringing") {

@@ -16,6 +16,9 @@ substitutions:
 
 packages:
   respeaker_xvf: !include common/respeaker-xvf-satellite-base.yaml
+  # The Stable or Beta channel select. It needs the update block below, so
+  # the release workflow uncomments this line. Uncomment it for a manual build.
+  # firmware_channel: !include { file: ../packages/factory/firmware-channel.yaml, vars: { device: xvf3800 } }
   # BLE and Wi-Fi share the radio. Disable BLE while Wi-Fi is up, and wait for
   # that before the voice assistant starts.
   va_connected_wait_for_ble:
@@ -57,6 +60,7 @@ ota:
 
 # update:
 #   - platform: http_request
+#     id: update_http_request
 #     name: Firmware Update
 #     update_interval: 30min
 #     source: https://formatbce.github.io/Respeaker-ESPHome-integration/xvf3800/manifest.json

@@ -55,7 +55,6 @@ To build the same firmware yourself, run `esphome run config/respeaker-satellite
 The device has feature parity with Voice PE. Pretty much everything works same way, except volume control (solved in [Koala Satellite](/readme/koala/README.md)).
 There are some additional things i've added for convenience:
 - switches to turn off button sounds, mute/unmute sounds;
-- sensors for next device timer properties (time is updated once per 5 sec, name is available if set);
 - TTS URI event `esphome.tts_uri`, sent to Home Assistant every time there's voice response (check out example automation to redirect response to other media player [here](/readme/tts_uri.md));
 - STT text event `esphome.stt_text`, sent every time there's text of response available (you may use it to display readable response on your dashboard, for example);
 - daily alarm functionality, read more on it [here](/readme/alarms.md);
