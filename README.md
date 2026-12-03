@@ -31,8 +31,8 @@ shows all releases. The `respeaker_lite_ref` substitution in your configuration 
 
 A release can have no changes for your device. Home Assistant then shows an update that changes nothing.
 
-Beta releases test the next release, for example `2026.12.2b1`. A device that you installed with the web installer can
-get them. The experimental Voice Incubator firmware is also available. Read [Firmware channel](readme/firmware-channel.md).
+Each device can also use beta versions of the next release and the experimental Voice Incubator firmware. Read
+[Firmware channels](readme/firmware-channel.md).
 
 ## Old repositories
 

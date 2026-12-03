@@ -303,6 +303,10 @@ To update the device:
 Use `main` only to test new code. A change in `main` can break the build or the
 device. To get the newest code before a release, set `respeaker_lite_ref` to `main`.
 
+To use a beta version or the experimental incubator firmware, read
+[Firmware channels](/readme/firmware-channel.md). The procedure is different for
+a device from the web installer and for a device that you build yourself.
+
 **Note:** `esp32.framework.version` is `recommended`, so a new ESPHome release
 can still change the ESP-IDF version. A pinned `respeaker_lite_ref` does not give a
 fully reproducible build.

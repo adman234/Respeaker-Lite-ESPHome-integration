@@ -73,6 +73,8 @@ To update a device that you built yourself:
 
 Use `main` only to test new code. A change in `main` can break the build or the device. To get the newest code before a release, set `respeaker_lite_ref` to `main`.
 
+To use a beta version or the experimental incubator firmware, read [Firmware channels](/readme/firmware-channel.md). The procedure is different for a device from the web installer and for a device that you build yourself.
+
 ## Change the configuration
 The firmware is a set of packages in the [packages](/packages) directory:
 

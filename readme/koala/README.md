@@ -47,6 +47,8 @@ Or even go full bananas and use it without dedicated LED strip (top LED should w
 
 ### Check main abilities [on the Respeaker Lite page](/readme/lite/README.md#current-abilities) - they're identical
 
+### Updates, beta versions and the incubator firmware: read [Firmware channels](/readme/firmware-channel.md)
+
 ### What if i don't want or cannot build it myself?
 Create issue in this repository to let me know, that you need fully assembled device (or just printed enclosure for it). I will consider selling if demand is there. :)
 
