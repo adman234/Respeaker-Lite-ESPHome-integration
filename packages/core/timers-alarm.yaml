@@ -83,11 +83,14 @@ datetime:
           
 
 switch:
-  # Internal switch to track when a timer is ringing on the device.
+  # On while a timer or the alarm rings on the device. Turning it on from Home
+  # Assistant rings the device, turning it off stops the ringing. Named as on
+  # Voice PE, so automations written for it work here.
   - platform: template
     id: timer_ringing
+    name: Timer ringing
+    icon: "mdi:timer-alert"
     optimistic: true
-    internal: true
     restore_mode: ALWAYS_OFF
     on_turn_off:
       - script.stop: ring_timeout
