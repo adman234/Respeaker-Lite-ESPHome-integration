@@ -368,7 +368,8 @@ the ESP misbehaves.
   `--publish-url https://formatbce.github.io/Respeaker-ESPHome-integration/<device>` (beta: `<device>/beta`), and checks that the generated
   `update:` source is that device's manifest; `publish-pages` deploys the three sites in their subpaths plus
   `site/index.html`; `release` creates the tag and the GitHub release with the binaries (prefixed with the device), only
-  after Pages succeeded. Pages must use "GitHub Actions" as its source. A push without a new version does nothing. Do not
+  after Pages succeeded. Pages must use "GitHub Actions" as its source. The `github-pages` environment must let `main` and
+  `beta` deploy (Settings > Environments > Deployment branches), or a beta run fails at `publish-pages`. A push without a new version does nothing. Do not
   tag by hand. The tag is created last, so a manual run (`workflow_dispatch`) of a failed version can finish it.
 - Factory devices update from `https://formatbce.github.io/Respeaker-ESPHome-integration/<device>/manifest.json`. Never
   change a device's Pages path. Devices flashed before the move read the old manifest URLs; frozen bridge copies in the
