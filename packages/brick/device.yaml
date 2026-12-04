@@ -27,6 +27,10 @@ substitutions:
   led_feedback_volume_limit: '1'
   led_feedback_stop_word: '2'
 
+  # Volume knob: volume change per encoder edge. The encoder counts every edge
+  # (resolution 4), so a KY-040 detent (one full cycle, 4 edges) is 0.05.
+  knob_volume_per_edge: '0.0125'
+
   # "Disconnected" indicator (Wi-Fi or Home Assistant unreachable). Home Assistant is
   # routinely down for ~15-20 min during the nightly Unraid appdata backup, so the red
   # pulse waits this long before appearing, and is deliberately very dim.
@@ -189,6 +193,33 @@ text_sensor:
     update_interval: never
 
 interval:
+  # Volume knob. The encoder only counts (in its interrupt); this applies the movement
+  # every 50 ms as one volume change, however many edges came in. Setting the volume
+  # once per edge queued a media player call per edge, which lagged and stuttered.
+  - interval: 50ms
+    then:
+      - lambda: |-
+          static float last = NAN;
+          float pos = id(volume_knob).state;
+          if (std::isnan(pos)) return;
+          if (std::isnan(last)) { last = pos; return; }
+          float edges = pos - last;
+          if (edges == 0) return;
+          last = pos;
+          if (id(disable_buttons).state) return;
+          float cur = id(external_media_player).volume;
+          float vol = cur + edges * ${knob_volume_per_edge};
+          if (vol < 0.1f) vol = 0.1f;
+          if (vol > 1.0f) vol = 1.0f;
+          if (vol == cur) {
+            // Turned further against a limit
+            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
+            return;
+          }
+          auto call = id(external_media_player).make_call();
+          call.set_volume(vol);
+          call.perform();
+
   # LED supervisor, once a second. Three jobs:
   #
   # 1. Watchdog. on_end normally returns the phase to idle, but it depends on events
@@ -721,25 +752,6 @@ script:
       - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
       - script.execute: control_leds
 
-  # One knob detent: volume up or down by `step`, with the LED flash at either limit.
-  - id: knob_volume_step
-    mode: queued
-    parameters:
-      step: float
-    then:
-      - lambda: |-
-          float vol = id(external_media_player).volume + step;
-          if (vol <= 0.1f) {
-            vol = 0.1f;
-            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
-          } else if (vol >= 1.0f) {
-            vol = 1.0f;
-            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
-          }
-          auto call = id(external_media_player).make_call();
-          call.set_volume(vol);
-          call.perform();
-
   # A ringing timer or siren stops. Shared by the user button and the knob click.
   - id: stop_ringing
     then:
@@ -865,12 +877,15 @@ binary_sensor:
                     - media_player.toggle:
                         id: external_media_player
 
-# Knob turn: volume, 0.05 per detent. If it turns the wrong way, swap pin_a and pin_b.
+# Knob turn: counts every edge; the 50 ms interval above turns the count into volume
+# (0.05 per KY-040 detent). If it turns the wrong way, swap pin_a and pin_b.
 sensor:
   - platform: rotary_encoder
     id: volume_knob
     internal: true
     name: "Volume Knob"
+    resolution: 4
+    publish_initial_value: true
     # DT is pin_a and CLK is pin_b: with the KY-040 the other way round, clockwise
     # turned the volume down on the Brick.
     pin_a:
@@ -884,22 +899,6 @@ sensor:
         input: true
         pullup: true
       ignore_strapping_warning: true
-    on_clockwise:
-      - if:
-          condition:
-            switch.is_off: disable_buttons
-          then:
-            - script.execute:
-                id: knob_volume_step
-                step: 0.05
-    on_anticlockwise:
-      - if:
-          condition:
-            switch.is_off: disable_buttons
-          then:
-            - script.execute:
-                id: knob_volume_step
-                step: -0.05
 
 ############################
 # SWITCHES
