@@ -3,9 +3,12 @@
 #
 # Takes the place of upstream's packages/lite/device.yaml for the Brick wiring
 # of a ReSpeaker Lite with a XIAO ESP32-S3:
-#   GPIO1  WS2812 status LED        GPIO4  user button (volume down / stop)
-#   GPIO2  XMOS reset               XMOS mute button doubles as volume up
-#                                   (fast double toggle)
+#   GPIO1  WS2812 status LED        GPIO4  user button (stop alarm / stop speech)
+#   GPIO2  XMOS reset               XMOS mute button: mic mute only (hardware)
+#   GPIO3  knob A (CLK), header D2  GPIO40 knob B (DT), XIAO MTDO pad (underside)
+#   GPIO41 knob click (SW), XIAO MTDI pad (underside)
+# The knob (KY-040 style encoder, powered from 3V3) is optional: with nothing
+# wired, its pins sit high on their pull-ups and it does nothing.
 #
 # It supplies the hooks the upstream core packages expect from a device
 # package (control_leds, the LED light), plus the Brick extras: the LED state
@@ -138,10 +141,6 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: last_toggle_time
-    type: unsigned long
-    restore_value: no
-    initial_value: '0'
   - id: saved_volume
     type: float
     restore_value: no
@@ -720,22 +719,31 @@ script:
       - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
       - script.execute: control_leds
 
-  - id: long_press_delay
-    mode: restart
+  # One knob detent: volume up or down by `step`, with the LED flash at either limit.
+  - id: knob_volume_step
+    mode: queued
+    parameters:
+      step: float
     then:
-      - delay: 800ms
-      - if:
-          condition:
-            binary_sensor.is_on: user_button
-          then:
-            - logger.log: "Detected a long press => Stopping media"
-            - if:
-                condition:
-                  media_player.is_playing:
-                    id: external_media_player
-                then:
-                  - media_player.stop:
-                      id: external_media_player
+      - lambda: |-
+          float vol = id(external_media_player).volume + step;
+          if (vol <= 0.1f) {
+            vol = 0.1f;
+            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
+          } else if (vol >= 1.0f) {
+            vol = 1.0f;
+            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
+          }
+          auto call = id(external_media_player).make_call();
+          call.set_volume(vol);
+          call.perform();
+
+  # A ringing timer or siren stops. Shared by the user button and the knob click.
+  - id: stop_ringing
+    then:
+      - logger.log: "Siren/Timer ON => turning OFF"
+      - switch.turn_off: timer_ringing
+      - switch.turn_off: siren_ringing
 
   - id: siren_autooff_delay
     mode: restart
@@ -755,13 +763,18 @@ script:
           call.perform();
 
 ############################
-# BUTTONS
+# BUTTONS AND KNOB
 ############################
+# Every control here does nothing while "Disable physical controls" is on. The XMOS
+# mute button (right) is not here: the XMOS mutes the mics in hardware, the firmware
+# only mirrors the state (mic_mute_switch, the "Mic muted" sensor).
 binary_sensor:
+  # Left button: stop a ringing timer or siren; otherwise stop the running turn and its
+  # spoken reply or announcement (what the "stop" wake word does); otherwise nothing.
   - platform: gpio
     id: user_button
     internal: true
-    name: "Volume Down - Stop Button"
+    name: "Stop Button"
     pin:
       number: GPIO4
       mode:
@@ -782,54 +795,61 @@ binary_sensor:
                       - switch.is_on: timer_ringing
                       - switch.is_on: siren_ringing
                   then:
-                    - logger.log: "Siren/Timer ON => turning OFF"
-                    - switch.turn_off: timer_ringing
-                    - switch.turn_off: siren_ringing
+                    - script.execute: stop_ringing
                   else:
-                    - media_player.volume_set:
-                        id: external_media_player
-                        volume: !lambda |-
-                          float vol = id(external_media_player).volume - 0.05f;
-                          if (vol < 0.1f) {
-                            vol = 0.1f;
-                            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
-                          }
-                          return vol;
                     - if:
                         condition:
-                          media_player.is_playing:
-                            id: external_media_player
+                          or:
+                            - media_player.is_announcing:
+                                id: external_media_player
+                            - lambda: |-
+                                int p = id(voice_assistant_phase);
+                                return p == ${voice_assist_waiting_for_command_phase_id} ||
+                                       p == ${voice_assist_listening_for_command_phase_id} ||
+                                       p == ${voice_assist_thinking_phase_id} ||
+                                       p == ${voice_assist_replying_phase_id};
                         then:
-                          - script.execute: long_press_delay
-                        else:
+                          - logger.log: "Stop button => stopping the assistant"
                           - if:
                               condition:
-                                switch.is_on: button_sound
+                                voice_assistant.is_running:
                               then:
-                                - script.execute:
-                                    id: play_sound
-                                    priority: false
-                                    sound_file: "button_press_sound"
-    on_release:
-      then:
-        - script.stop: long_press_delay
+                                - voice_assistant.stop:
+                          - if:
+                              condition:
+                                media_player.is_announcing:
+                                  id: external_media_player
+                              then:
+                                - media_player.stop:
+                                    id: external_media_player
+                                    announcement: true
+                          - script.execute:
+                              id: led_feedback_flash
+                              kind: ${led_feedback_stop_word}
+                              duration_ms: 300
+                          # voice_assistant.stop also ended the HA wake word stream; resume
+                          # it (no-op when the wake word runs on the device).
+                          - script.execute: start_ha_wake_word
 
-  # The XMOS mute button is hardware: it always mutes the mics. This sensor adds the
-  # Brick behaviour on top (stop alarms; a fast double toggle = volume up).
-  - platform: template
-    id: mic_mute_button
+  # Knob click: stop a ringing timer or siren, otherwise play/pause the media player.
+  - platform: gpio
+    id: knob_button
     internal: true
-    name: "Volume Up - Mute Button"
-    lambda: |-
-      if (!id(mute_state).has_state()) {
-        return false;
-      }
-      return id(mute_state).state;
-    on_state:
+    name: "Knob Button"
+    pin:
+      number: GPIO41  # XIAO MTDI pad, underside
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
       then:
         - if:
             condition:
-              lambda: return id(mute_state).has_state() && !id(disable_buttons).state;
+              switch.is_off: disable_buttons
             then:
               - if:
                   condition:
@@ -837,37 +857,45 @@ binary_sensor:
                       - switch.is_on: timer_ringing
                       - switch.is_on: siren_ringing
                   then:
-                    - switch.turn_off: timer_ringing
-                    - switch.turn_off: siren_ringing
-                    - logger.log: "Siren/Timer is ON => turning Siren/Timer OFF"
+                    - script.execute: stop_ringing
                   else:
-                    - lambda: |-
-                        unsigned long now = millis();
-                        // Fast toggle (<2s) = volume up
-                        if ((now - id(last_toggle_time)) < 2000UL) {
-                          float current_vol = id(external_media_player).volume;
-                          if (current_vol >= 1.0f) {
-                            id(led_feedback_flash).execute(${led_feedback_volume_limit}, 150);
-                          } else {
-                            auto call = id(external_media_player).make_call();
-                            call.set_volume(std::min(current_vol + 0.05f, 1.0f));
-                            call.perform();
-                          }
-                        }
-                        id(last_toggle_time) = now;
-                    - if:
-                        condition:
-                          and:
-                            - switch.is_on: button_sound
-                            - switch.is_off: mute_sound
-                            - not:
-                                media_player.is_playing:
-                                  id: external_media_player
-                        then:
-                          - script.execute:
-                              id: play_sound
-                              priority: false
-                              sound_file: "button_press_sound"
+                    - logger.log: "Knob click => play/pause"
+                    - media_player.toggle:
+                        id: external_media_player
+
+# Knob turn: volume, 0.05 per detent. If it turns the wrong way, swap pin_a and pin_b.
+sensor:
+  - platform: rotary_encoder
+    id: volume_knob
+    internal: true
+    name: "Volume Knob"
+    pin_a:
+      number: GPIO3  # header D2
+      mode:
+        input: true
+        pullup: true
+      ignore_strapping_warning: true
+    pin_b:
+      number: GPIO40  # XIAO MTDO pad, underside
+      mode:
+        input: true
+        pullup: true
+    on_clockwise:
+      - if:
+          condition:
+            switch.is_off: disable_buttons
+          then:
+            - script.execute:
+                id: knob_volume_step
+                step: 0.05
+    on_anticlockwise:
+      - if:
+          condition:
+            switch.is_off: disable_buttons
+          then:
+            - script.execute:
+                id: knob_volume_step
+                step: -0.05
 
 ############################
 # SWITCHES

@@ -633,8 +633,29 @@ not, keep it as an override on top.
 | Mono speaker, `volume_min` 0.3 / `volume_max` 0.8 | base `!extend`. |
 | `stop` cutoff 0.4, VAD cutoff 0.1 | base. Upstream: manifest 0.5, VAD 0.05. |
 | `api: reboot_timeout: 60min`, 8 MB flash, Wi-Fi TX 12.5 dBm | base / `device.yaml`. |
-| Brick buttons (GPIO4 volume down/stop/long press, XMOS mute double toggle = volume up) | `device.yaml`. |
+| Brick controls: GPIO4 button = stop alarm / stop speech; knob (GPIO3 + GPIO40, click GPIO41) = volume and play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
 | Button sound, Disable physical controls | Recreated in `device.yaml` because upstream's `controls.yaml` (GPIO3 button) is not included. |
+
+### Buttons and knob
+
+| Control | Action |
+| --- | --- |
+| Turn the knob | Volume, 0.05 per detent (floor 0.1); the LED flashes at either limit |
+| Click the knob | Stops a ringing timer or siren; otherwise play/pause |
+| Left button (GPIO4) | Stops a ringing timer or siren; otherwise stops the running turn and its reply or announcement, like the "stop" wake word |
+| Right button (XMOS mute) | Mic mute only, in hardware |
+
+**Disable physical controls** turns off everything except the right button, which the
+XMOS handles in hardware. The buttons used to carry volume too (left = down, a fast
+double mute toggle = up); that was dropped because the mute double toggle also flipped
+the mic mute.
+
+Knob wiring (KY-040 style, powered from 3V3): CLK to the header's D2 pad (GPIO3), DT to
+the MTDO pad (GPIO40) and SW to the MTDI pad (GPIO41). MTDO and MTDI are the ESP32-S3's
+JTAG pins: the ReSpeaker Lite brings them out as test points on its underside, below the
+XIAO's own pads (they only connect if the XIAO's back pads are soldered). The S3 does
+JTAG over USB by default, so they are plain GPIOs. If the knob turns the wrong way, swap
+`pin_a` and `pin_b`. With no knob wired the pins sit on their pull-ups and nothing happens.
 
 ### Mic mute without `mute_toggle`
 
