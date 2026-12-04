@@ -871,17 +871,19 @@ sensor:
     id: volume_knob
     internal: true
     name: "Volume Knob"
+    # DT is pin_a and CLK is pin_b: with the KY-040 the other way round, clockwise
+    # turned the volume down on the Brick.
     pin_a:
-      number: GPIO3  # header D2
+      number: GPIO20  # DT: XIAO USB-C D+ (usually the green wire)
+      mode:
+        input: true
+        pullup: true
+    pin_b:
+      number: GPIO3  # CLK: header D2
       mode:
         input: true
         pullup: true
       ignore_strapping_warning: true
-    pin_b:
-      number: GPIO20  # XIAO USB-C D+ (usually the green wire)
-      mode:
-        input: true
-        pullup: true
     on_clockwise:
       - if:
           condition:
