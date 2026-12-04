@@ -68,6 +68,9 @@ esphome:
 logger:
   level: DEBUG
   initial_level: WARN
+  # No serial logging: the XIAO's USB data pins (GPIO19/20) carry the volume knob.
+  # Logs still come over Wi-Fi. To flash over USB again, hold BOOT while plugging in.
+  baud_rate: 0
 
 api:
   # ESPHome reboots the device after this long without an API client (default 15 min).

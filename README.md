@@ -18,7 +18,7 @@ changes live alongside them in their own package and are not intended to be merg
 
 A separate package, `config/common/brick-assistant-base.yaml`, for ReSpeaker Lite boards
 wired the "Brick Assistant" way: the user button on GPIO4 (stop), the XMOS mute button for
-mute only, and an optional volume knob (rotary encoder on GPIO3, GPIO40 and GPIO41). That is a different pin mapping from upstream's `respeaker-satellite-base.yaml`
+mute only, and an optional volume knob (rotary encoder on GPIO3 and the USB data pins GPIO19/GPIO20). That is a different pin mapping from upstream's `respeaker-satellite-base.yaml`
 (button on GPIO3, GPIO4 as a mute output), so do not mix the two. On top of upstream's
 features it adds:
 

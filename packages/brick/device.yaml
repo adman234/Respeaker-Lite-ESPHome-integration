@@ -5,8 +5,10 @@
 # of a ReSpeaker Lite with a XIAO ESP32-S3:
 #   GPIO1  WS2812 status LED        GPIO4  user button (stop alarm / stop speech)
 #   GPIO2  XMOS reset               XMOS mute button: mic mute only (hardware)
-#   GPIO3  knob A (CLK), header D2  GPIO40 knob B (DT), XIAO MTDO pad (underside)
-#   GPIO41 knob click (SW), XIAO MTDI pad (underside)
+#   GPIO3  knob A (CLK), header D2  GPIO20 knob B (DT), XIAO USB-C D+
+#   GPIO19 knob click (SW), XIAO USB-C D-
+# The knob's DT and SW come in through a cut USB-C cable in the XIAO's port, so
+# USB serial is off (logger baud_rate: 0 in the base); use OTA and Wi-Fi logs.
 # The knob (KY-040 style encoder, powered from 3V3) is optional: with nothing
 # wired, its pins sit high on their pull-ups and it does nothing.
 #
@@ -837,7 +839,7 @@ binary_sensor:
     internal: true
     name: "Knob Button"
     pin:
-      number: GPIO41  # XIAO MTDI pad, underside
+      number: GPIO19  # XIAO USB-C D- (usually the white wire)
       mode:
         input: true
         pullup: true
@@ -876,7 +878,7 @@ sensor:
         pullup: true
       ignore_strapping_warning: true
     pin_b:
-      number: GPIO40  # XIAO MTDO pad, underside
+      number: GPIO20  # XIAO USB-C D+ (usually the green wire)
       mode:
         input: true
         pullup: true

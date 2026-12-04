@@ -633,7 +633,7 @@ not, keep it as an override on top.
 | Mono speaker, `volume_min` 0.3 / `volume_max` 0.8 | base `!extend`. |
 | `stop` cutoff 0.4, VAD cutoff 0.1 | base. Upstream: manifest 0.5, VAD 0.05. |
 | `api: reboot_timeout: 60min`, 8 MB flash, Wi-Fi TX 12.5 dBm | base / `device.yaml`. |
-| Brick controls: GPIO4 button = stop alarm / stop speech; knob (GPIO3 + GPIO40, click GPIO41) = volume and play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
+| Brick controls: GPIO4 button = stop alarm / stop speech; knob (GPIO3 + GPIO20, click GPIO19) = volume and play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
 | Button sound, Disable physical controls | Recreated in `device.yaml` because upstream's `controls.yaml` (GPIO3 button) is not included. |
 
 ### Buttons and knob
@@ -650,12 +650,21 @@ XMOS handles in hardware. The buttons used to carry volume too (left = down, a f
 double mute toggle = up); that was dropped because the mute double toggle also flipped
 the mic mute.
 
-Knob wiring (KY-040 style, powered from 3V3): CLK to the header's D2 pad (GPIO3), DT to
-the MTDO pad (GPIO40) and SW to the MTDI pad (GPIO41). MTDO and MTDI are the ESP32-S3's
-JTAG pins: the ReSpeaker Lite brings them out as test points on its underside, below the
-XIAO's own pads (they only connect if the XIAO's back pads are soldered). The S3 does
-JTAG over USB by default, so they are plain GPIOs. If the knob turns the wrong way, swap
-`pin_a` and `pin_b`. With no knob wired the pins sit on their pull-ups and nothing happens.
+Knob wiring (KY-040 style): CLK to the header's D2 pad (GPIO3), the only free ESP pin
+on the ReSpeaker with a usable pad. DT and SW go to the XIAO's USB data pins through a
+cut USB-C cable plugged into the XIAO's port: DT to D+ (GPIO20, usually green), SW to D-
+(GPIO19, usually white), encoder GND to the cable's black wire, + to the header's 3V3.
+Tape off the red wire: it is 5 V. Using GPIO19/20 as inputs turns the S3's USB pad off,
+so the base sets `logger: baud_rate: 0`; flash by OTA, or hold BOOT while plugging in a
+normal cable to reach the ROM's USB download mode.
+
+Other pins were ruled out: every other XIAO edge pin is taken (LED, XMOS reset, I2C, I2S).
+The ReSpeaker has test points for the S3's JTAG pins (GPIO39-42) under the XIAO, but they
+only connect if the XIAO's back pads are soldered, and on the Brick they are not. The
+XIAO's BOOT (GPIO0) and user LED (GPIO21) pads are too small to solder reliably.
+
+If the knob turns the wrong way, swap `pin_a` and `pin_b`. With no knob wired the pins sit
+on their pull-ups and nothing happens.
 
 ### Mic mute without `mute_toggle`
 

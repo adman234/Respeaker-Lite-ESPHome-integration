@@ -97,7 +97,7 @@ binaries, so it also proves that all URLs and the MD5 checksums are correct.
 ### Fork addition: Brick Assistant package
 
 This fork (adman234) also carries `config/common/brick-assistant-base.yaml`. It is a second, independent package for
-the "Brick Assistant" hardware mapping: the button on GPIO4 is a stop input, an optional rotary encoder (GPIO3, GPIO40, GPIO41) sets volume and play/pause, and
+the "Brick Assistant" hardware mapping: the button on GPIO4 is a stop input, an optional rotary encoder (GPIO3, USB D+/D- GPIO20/GPIO19) sets volume and play/pause, and
 there are siren and notification switches. The owner's two satellites use it through the thin files in
 `config/devices/`, which pull the base from `adman234/Respeaker-Lite-ESPHome-integration@main`. It follows the same LED
 rule as below (`control_leds` owns the LED), but it has its own priority chain and per-phase colour lights. Design
