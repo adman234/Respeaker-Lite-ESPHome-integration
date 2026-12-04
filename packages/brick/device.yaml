@@ -189,34 +189,6 @@ text_sensor:
     update_interval: never
 
 interval:
-  # TEMPORARY knob diagnostics (remove once the knob works). WARN level, so they show in
-  # the Wi-Fi log at the default WARN level. Logs every change of the three knob pins,
-  # and every 30 s the raw pin levels plus the USB pad registers: USB_SERIAL_JTAG CONF0
-  # (bit 14 = USB pad enabled, which would keep GPIO19/20 from working as inputs) and
-  # the IO_MUX entries of GPIO19/20 (bit 9 = input enabled, bits 12-14 = function).
-  - interval: 10ms
-    then:
-      - lambda: |-
-          static int last = -1;
-          int a = gpio_get_level(GPIO_NUM_3);
-          int b = gpio_get_level(GPIO_NUM_20);
-          int sw = gpio_get_level(GPIO_NUM_19);
-          int cur = (a << 2) | (b << 1) | sw;
-          if (cur != last) {
-            ESP_LOGW("knob_diag", "pins changed: CLK(GPIO3)=%d DT(GPIO20)=%d SW(GPIO19)=%d", a, b, sw);
-            last = cur;
-          }
-  - interval: 30s
-    then:
-      - lambda: |-
-          uint32_t conf0 = *(volatile uint32_t *) 0x60038018;  // USB_SERIAL_JTAG_CONF0_REG
-          uint32_t mux19 = *(volatile uint32_t *) 0x60009050;  // IO_MUX_GPIO19_REG
-          uint32_t mux20 = *(volatile uint32_t *) 0x60009054;  // IO_MUX_GPIO20_REG
-          ESP_LOGW("knob_diag", "CLK=%d DT=%d SW=%d | usb_conf0=0x%08x (pad_enable=%d) | iomux19=0x%08x iomux20=0x%08x | knob count=%.0f, controls %s",
-                   gpio_get_level(GPIO_NUM_3), gpio_get_level(GPIO_NUM_20), gpio_get_level(GPIO_NUM_19),
-                   (unsigned) conf0, (int) ((conf0 >> 14) & 1), (unsigned) mux19, (unsigned) mux20,
-                   id(volume_knob).state, id(disable_buttons).state ? "LOCKED" : "unlocked");
-
   # LED supervisor, once a second. Three jobs:
   #
   # 1. Watchdog. on_end normally returns the phase to idle, but it depends on events
@@ -756,7 +728,6 @@ script:
       step: float
     then:
       - lambda: |-
-          ESP_LOGW("knob_diag", "knob step %+.2f", step);  // TEMPORARY
           float vol = id(external_media_player).volume + step;
           if (vol <= 0.1f) {
             vol = 0.1f;
@@ -878,10 +849,6 @@ binary_sensor:
       - delayed_off: 30ms
     on_press:
       then:
-        - logger.log:  # TEMPORARY knob diagnostics
-            level: WARN
-            tag: knob_diag
-            format: "knob click pressed"
         - if:
             condition:
               switch.is_off: disable_buttons
