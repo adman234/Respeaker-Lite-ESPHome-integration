@@ -640,7 +640,7 @@ not, keep it as an override on top.
 
 | Control | Action |
 | --- | --- |
-| Turn the knob | Volume, 0.05 per detent (floor 0.1); the LED flashes at either limit |
+| Turn the knob | Volume, 0.025 per detent (floor 0.1); the LED flashes when turned past either limit |
 | Click the knob | Stops a ringing timer or siren; otherwise play/pause |
 | Left button (GPIO4) | Stops a ringing timer or siren; otherwise stops the running turn and its reply or announcement, like the "stop" wake word |
 | Right button (XMOS mute) | Mic mute only, in hardware |
@@ -664,7 +664,7 @@ only connect if the XIAO's back pads are soldered, and on the Brick they are not
 XIAO's BOOT (GPIO0) and user LED (GPIO21) pads are too small to solder reliably.
 
 The encoder counts every edge (`resolution: 4`), and a 50 ms interval turns the count
-into one volume change (`knob_volume_per_edge`, 0.0125, so 0.05 per KY-040 detent).
+into one volume change (`knob_volume_per_edge`, 0.00625, so 0.025 per KY-040 detent).
 Calling the media player once per detent queued a call per step, which lagged and
 stuttered when the knob was turned quickly; counting every edge also works for encoders
 whose detent is half a cycle. If the knob turns the wrong way, swap `pin_a` and `pin_b`. With no knob wired the pins sit

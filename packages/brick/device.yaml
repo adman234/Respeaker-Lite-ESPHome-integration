@@ -28,8 +28,8 @@ substitutions:
   led_feedback_stop_word: '2'
 
   # Volume knob: volume change per encoder edge. The encoder counts every edge
-  # (resolution 4), so a KY-040 detent (one full cycle, 4 edges) is 0.05.
-  knob_volume_per_edge: '0.0125'
+  # (resolution 4), so a KY-040 detent (one full cycle, 4 edges) is 0.025.
+  knob_volume_per_edge: '0.00625'
 
   # "Disconnected" indicator (Wi-Fi or Home Assistant unreachable). Home Assistant is
   # routinely down for ~15-20 min during the nightly Unraid appdata backup, so the red
@@ -878,7 +878,7 @@ binary_sensor:
                         id: external_media_player
 
 # Knob turn: counts every edge; the 50 ms interval above turns the count into volume
-# (0.05 per KY-040 detent). If it turns the wrong way, swap pin_a and pin_b.
+# (0.025 per KY-040 detent). If it turns the wrong way, swap pin_a and pin_b.
 sensor:
   - platform: rotary_encoder
     id: volume_knob

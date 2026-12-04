@@ -110,6 +110,9 @@ media_player:
       num_channels: 1
     volume_min: 0.3
     volume_max: 0.8
+    # Volume on a device with no stored volume (first flash, or flash erased). After that
+    # the media player restores the last volume at boot, updates included.
+    volume_initial: 0.16
 
 ############################
 # MICRO WAKE WORD
