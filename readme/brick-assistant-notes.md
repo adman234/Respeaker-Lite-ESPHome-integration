@@ -685,6 +685,16 @@ sees the state as the **Mic muted** binary sensor.
 - Upstream's alarm-on LED state (the Brick LED does not show an armed alarm).
 - Improv BLE provisioning and factory-reset long press (upstream `controls.yaml`).
 
+### No follow-up rounds
+
+When a reply ends in a question, Home Assistant sends `continue_conversation` and ESPHome
+reopens the microphone without the wake word. ESPHome has no option for this and keeps the
+flag private, so the Brick blocks it in YAML: `on_intent_end` sets the `reply_given` global,
+the end of the turn clears it (`on_idle` in HA mode, `on_end` after the run stops on the
+device, or a new wake word), and `on_start` stops any run that begins while it is still set,
+then resumes wake word listening. Runs started by `assist_satellite.start_conversation` begin
+after the previous turn is over, so they still work.
+
 ### Bumping upstream
 
 1. Change `ref:` and `respeaker_lite_ref` in the base to the new tag (keep them equal).

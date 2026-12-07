@@ -192,6 +192,7 @@ micro_wake_word:
                                 then:
                                   - lambda: |-
                                       id(wake_pending) = true;
+                                      id(reply_given) = false;
                                       id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
                                   - script.execute: control_leds
                                   - if:
@@ -256,17 +257,36 @@ voice_assistant:
           - voice_assistant.stop:
           - script.execute: start_ha_wake_word
 
+  # No follow-up rounds. When a reply ends in a question, Home Assistant sets
+  # continue_conversation and ESPHome reopens the microphone without the wake word. ESPHome has
+  # no option to turn that off and keeps the flag private, so it is caught here instead: a run
+  # that starts after HA answered, without the turn having ended in between, is a follow-up.
+  # Stop it (which also clears ESPHome's flag) and resume wake word listening, like "stop" does.
+  # A run Home Assistant starts with assist_satellite.start_conversation is not affected: it
+  # starts after the previous turn was over.
+  on_intent_end:
+    - lambda: id(reply_given) = true;
+
   on_start:
    then:
-    # In HA mode every run starts by waiting for the wake word, so duck on detection instead.
     - if:
         condition:
-          lambda: return !id(ha_wake_word);
+          lambda: return id(reply_given);
         then:
-          - mixer_speaker.apply_ducking:
-              id: media_mixing_input
-              decibel_reduction: 20
-              duration: 0.0s
+          - logger.log: "VA: follow-up round blocked"
+          - lambda: id(reply_given) = false;
+          - voice_assistant.stop:
+          - script.execute: start_ha_wake_word
+        else:
+          # In HA mode every run starts by waiting for the wake word, so duck on detection instead.
+          - if:
+              condition:
+                lambda: return !id(ha_wake_word);
+              then:
+                - mixer_speaker.apply_ducking:
+                    id: media_mixing_input
+                    decibel_reduction: 20
+                    duration: 0.0s
 
   # Only fires when Home Assistant detected the wake word (engine location "In Home Assistant").
   # STT is already running, so the chime is not waited for (the XMOS AEC removes it).
@@ -299,6 +319,7 @@ voice_assistant:
   # ended/errored) just before streaming for the next wake word resumes. Does the job that
   # on_end does in on-device mode.
   on_idle:
+    - lambda: id(reply_given) = false;
     - if:
         condition:
           lambda: return id(ha_wake_word);
@@ -321,6 +342,7 @@ voice_assistant:
           - wait_until:
               not:
                 voice_assistant.is_running
+          - lambda: id(reply_given) = false;
           - mixer_speaker.apply_ducking:
               id: media_mixing_input
               decibel_reduction: 0

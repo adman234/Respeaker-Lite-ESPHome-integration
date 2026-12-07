@@ -120,6 +120,13 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # Set when Home Assistant has answered (intent end), cleared once the turn is fully over.
+  # A pipeline run that starts while it is set is a follow-up round (the reply ended in a
+  # question), which the Brick never runs: on_start stops it.
+  - id: reply_given
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   # Mirrors the "Wake word engine location" select: true = Home Assistant runs the wake
   # word (e.g. openWakeWord) on audio streamed continuously from this device.
   - id: ha_wake_word
