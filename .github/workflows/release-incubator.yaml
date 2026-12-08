@@ -1,0 +1,113 @@
+name: Release incubator
+
+# A push to main that changes respeaker_lite_ref in
+# config/respeaker-satellite-incubator-factory.yaml publishes that version of
+# the Voice Incubator firmware for every device: the factory firmware and the
+# manifests on GitHub Pages in <device>/incubator/, and one GitHub prerelease
+# with a tag like 2026.12.4-incubator. A push without a new version does
+# nothing. Run it by hand to add a summary for the update entity.
+#
+# The incubator firmware has its own versions. A device changes between it and
+# the Home Assistant firmware with the Install firmware button, never with an
+# update, so the two version lines are never compared.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - config/respeaker-satellite-incubator-factory.yaml
+  workflow_dispatch:
+    inputs:
+      summary:
+        description: "Short summary that the update entity in Home Assistant shows (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+# The same group as release.yaml: both deploy the one Pages site.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version and look for its release
+        id: version
+        run: |
+          test "$GITHUB_REF_NAME" = main \
+            || { echo "::error::Publish the incubator firmware from main, not from $GITHUB_REF_NAME."; exit 1; }
+          F=config/respeaker-satellite-incubator-factory.yaml
+          V=$(grep -E '^[[:space:]]*respeaker_lite_ref:' "$F" | head -n1 \
+              | sed -E 's/.*respeaker_lite_ref:[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/')
+          test -n "$V" || { echo "::error file=$F::No respeaker_lite_ref."; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$V" > /dev/null; then
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Release $V exists. Run Prepare incubator release first."
+              exit 1
+            fi
+            echo "Release $V exists. Nothing to publish."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version $V. Publishing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check that the release is consistent
+        if: steps.version.outputs.release == 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          echo "$V" | grep -qE '^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)-incubator$' \
+            || { echo "::error::The incubator publishes versions like 2026.12.4-incubator, not $V."; exit 1; }
+          bash .github/scripts/release-version.sh check "$V"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    strategy:
+      # One version for all devices: a failed device stops the release.
+      fail-fast: true
+      matrix:
+        include:
+          - device: lite
+            factory: config/respeaker-satellite-incubator-factory.yaml
+            import: config/common/respeaker-satellite-incubator-base.yaml
+            title: Respeaker Lite Satellite (Incubator)
+          - device: xvf3800
+            factory: config/respeaker-xvf-satellite-incubator-factory.yaml
+            import: config/common/respeaker-xvf-satellite-incubator-base.yaml
+            title: Respeaker XVF3800 Satellite (Incubator)
+          - device: koala
+            factory: config/koala-incubator-satellite.yaml
+            import: config/common/koala-incubator-base.yaml
+            title: Koala Satellite (Incubator)
+    uses: ./.github/workflows/build-firmware.yaml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      device: ${{ matrix.device }}
+      factory: ${{ matrix.factory }}
+      import_file: ${{ matrix.import }}
+      title: ${{ matrix.title }}
+      subpath: /incubator
+      site: ${{ matrix.device }}-incubator
+      summary: ${{ inputs.summary }}
+
+  publish:
+    needs: [prepare, build]
+    uses: ./.github/workflows/publish-release.yaml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      channel: incubator
+      summary: ${{ inputs.summary }}

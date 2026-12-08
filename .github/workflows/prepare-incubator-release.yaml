@@ -1,0 +1,108 @@
+name: Prepare incubator release
+
+# Sets the next Voice Incubator version in the three incubator factory configs,
+# on a release/<version> branch from main, and opens a draft pull request.
+# Merging that pull request runs release-incubator.yaml, which publishes the
+# version. The Home Assistant firmware has its own flow: prepare-release.yaml.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" in
+# Settings > Actions > General.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, for example 2026.12.4-incubator. Empty: the next one after the latest incubator tag"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # All tags and history: the version and the change list need them.
+          fetch-depth: 0
+
+      - name: Choose the version
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          test "$BRANCH" = main \
+            || { echo "::error::Run this workflow from main, not from $BRANCH."; exit 1; }
+          LAST=$(bash .github/scripts/latest-tag.sh incubator)
+          BASE_LAST=${LAST%-incubator}
+          MONTH=$(date -u +%Y.%-m)
+          if [ "${BASE_LAST%.*}" = "$MONTH" ]; then
+            NEXT="$MONTH.$(( ${BASE_LAST##*.} + 1 ))-incubator"
+          else
+            NEXT="$MONTH.0-incubator"
+          fi
+          V=${INPUT:-$NEXT}
+
+          echo "$V" | grep -qE '^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)-incubator$' \
+            || { echo "::error::'$V' is not an incubator version like 2026.12.4-incubator."; exit 1; }
+          if git rev-parse -q --verify "refs/tags/$V" > /dev/null; then
+            echo "::error::Release $V exists."; exit 1
+          fi
+          # Devices update only to a newer version.
+          BASE=${V%-incubator}
+          if [ "$BASE" = "$BASE_LAST" ] || [ "$(printf '%s\n' "$BASE_LAST" "$BASE" | sort -V | tail -n1)" != "$BASE" ]; then
+            echo "::error::$V is not newer than the latest incubator release $LAST."; exit 1
+          fi
+          if [ "$(git rev-list --count "$LAST..HEAD")" -eq 0 ]; then
+            echo "::error::main has no change since $LAST."; exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "release/$V" > /dev/null; then
+            echo "::error::Branch release/$V exists. Delete it or merge its pull request."; exit 1
+          fi
+
+          echo "Release $V after $LAST."
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "last=$LAST" >> "$GITHUB_OUTPUT"
+
+      - name: Set the version
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          bash .github/scripts/release-version.sh bump "$V"
+          if git diff --quiet; then
+            echo "::error::main already holds $V. Run release-incubator.yaml by hand to publish it."; exit 1
+          fi
+          git diff --stat
+
+      - name: Open the draft pull request
+        env:
+          V: ${{ steps.version.outputs.version }}
+          LAST: ${{ steps.version.outputs.last }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "release/$V"
+          git commit -qam "Release $V"
+          git push -q origin "release/$V"
+
+          {
+            echo "Sets the incubator version $V in the three incubator factory configs."
+            echo
+            echo "Merge to publish. \`release-incubator.yaml\` then builds the incubator firmware of all devices, deploys GitHub Pages, and creates the tag and the prerelease."
+            echo
+            echo "## Changes since $LAST"
+            echo
+            git log --no-merges --format='- %s (%h)' "$LAST..origin/main"
+          } > "$RUNNER_TEMP/body.md"
+
+          gh pr create --draft --base main --head "release/$V" \
+            --title "Release $V" --body-file "$RUNNER_TEMP/body.md"

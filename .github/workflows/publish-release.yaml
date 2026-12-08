@@ -1,0 +1,92 @@
+name: Publish release
+
+# Deploys GitHub Pages with the sites that the build jobs uploaded, then
+# creates the tag and the GitHub release. release.yaml and
+# release-incubator.yaml call it after their builds. The tag comes last, so a
+# manual run of a failed version can finish it.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      channel:
+        description: "stable, beta or incubator"
+        type: string
+        required: true
+      summary:
+        type: string
+        default: ""
+
+jobs:
+  publish-pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      REPO: formatBCE/Respeaker-ESPHome-integration
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            site
+            .github/scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: site-*
+          path: artifacts/
+
+      - name: Put each channel of each device in its subpath
+        env:
+          V: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: bash .github/scripts/collect-sites.sh "$CHANNEL" "$V"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public/
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  release:
+    needs: publish-pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: site-*
+          path: artifacts/
+
+      - name: Name the binaries by device, and archive the sites
+        # ewt-gen gives every device the same file names. The Pages manifests
+        # use those names, so only the release copies get the device prefix.
+        # A later release of another channel deploys the site archives again.
+        run: |
+          mkdir assets
+          for a in artifacts/site-*; do
+            for f in "$a"/firmware-*.bin; do
+              cp "$f" "assets/${a#artifacts/site-}-$(basename "$f")"
+            done
+            tar -czf "assets/${a#artifacts/}.tar.gz" -C "$a" .
+          done
+          ls -la assets/
+
+      - name: Create the tag and the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ inputs.version }}
+          body: ${{ inputs.summary }}
+          generate_release_notes: true
+          # Only a stable release is the latest. Beta and incubator are prereleases.
+          prerelease: ${{ inputs.channel != 'stable' }}
+          make_latest: ${{ inputs.channel == 'stable' }}
+          files: |
+            assets/*.bin
+            assets/*.tar.gz

@@ -42,7 +42,8 @@ Home Assistant shows an update only if the version of the channel is newer than 
 shows no update in these cases:
 
 - You change from `Beta` to `Stable`. A beta version is newer than the latest release.
-- You change to `Incubator (EXPERIMENTAL)`. Home Assistant sees `2026.12.2-incubator` as older than `2026.12.2`.
+- You change to or from `Incubator (EXPERIMENTAL)`. The incubator firmware has its own versions, for example
+  `2026.12.4-incubator`. Home Assistant can see the version of the new channel as older.
 
 `Install firmware` installs the firmware of the channel in all cases. If the installed version is the latest version of
 the channel, `Install firmware` does nothing.
@@ -53,8 +54,7 @@ After the change, Home Assistant shows each new version of the channel as an upd
 
 - `Stable` gives the latest release.
 - `Beta` gives the latest beta version. If a release is newer than the latest beta version, `Beta` gives that release.
-- `Incubator (EXPERIMENTAL)` gives the incubator firmware of the latest release. The beta versions have no incubator
-  firmware.
+- `Incubator (EXPERIMENTAL)` gives the latest incubator release. The incubator firmware has no beta versions.
 
 ## Devices that you build yourself
 
@@ -93,7 +93,8 @@ change on the branch, select **Clean Build Files** in the ESPHome dashboard befo
 
 Read [About the incubator firmware](#about-the-incubator-firmware) first.
 
-Set `respeaker_lite_ref` to the tag of a release. Then replace the base file of your device with its incubator file:
+Set `respeaker_lite_ref` to the tag of an incubator release. An incubator tag ends in `-incubator`, for example
+`2026.12.4-incubator`. Then replace the base file of your device with its incubator file:
 
 | Device | Base file | Incubator file |
 | --- | --- | --- |
@@ -121,7 +122,7 @@ packages:
       - config/common/respeaker-xvf-satellite-incubator-base.yaml
 ```
 
-To go back, put the base file back in `packages:`.
+To go back, put the base file back in `packages:`. Then set `respeaker_lite_ref` to the tag of a release.
 
 Do not change `esphome.name`. With the same name, Home Assistant keeps the same device.
 

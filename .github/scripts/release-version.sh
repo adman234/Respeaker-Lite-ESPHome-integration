@@ -2,11 +2,13 @@
 # Sets or checks the release version in every file that pins it.
 #   release-version.sh check <version>   fail if a file holds another value
 #   release-version.sh bump  <version>   write the version, then check
-# Run it from the repository root. release.yaml and prepare-release.yaml use it.
+# A version that ends in -incubator selects the places of the incubator
+# firmware. Any other version selects the places of the Home Assistant firmware.
+# Run it from the repository root. The release and prepare workflows use it.
 set -euo pipefail
 
 # "<file> <key>": the first "<key>:" line of <file> holds the version.
-PLACES=(
+ASSIST_PLACES=(
   "packages/core/base.yaml respeaker_lite_ref"
   "packages/lite/device.yaml version"
   "packages/xvf3800/base.yaml version"
@@ -17,14 +19,21 @@ PLACES=(
   "config/respeaker-satellite-factory.yaml respeaker_lite_ref"
   "config/respeaker-xvf-satellite-factory.yaml respeaker_lite_ref"
   "config/koala-satellite.yaml respeaker_lite_ref"
+  "readme/xvf3800/README.md respeaker_lite_ref"
+)
+# release-incubator.yaml reads the version from the first one.
+INCUBATOR_PLACES=(
   "config/respeaker-satellite-incubator-factory.yaml respeaker_lite_ref"
   "config/respeaker-xvf-satellite-incubator-factory.yaml respeaker_lite_ref"
   "config/koala-incubator-satellite.yaml respeaker_lite_ref"
-  "readme/xvf3800/README.md respeaker_lite_ref"
 )
 
 [ $# -eq 2 ] && { [ "$1" = check ] || [ "$1" = bump ]; } || { echo "usage: $0 check|bump <version>" >&2; exit 2; }
 cmd=$1 V=$2
+case "$V" in
+  *-incubator) PLACES=("${INCUBATOR_PLACES[@]}") ;;
+  *) PLACES=("${ASSIST_PLACES[@]}") ;;
+esac
 
 if [ "$cmd" = bump ]; then
   for place in "${PLACES[@]}"; do
