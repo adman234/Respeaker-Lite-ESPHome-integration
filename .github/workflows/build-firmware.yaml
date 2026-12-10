@@ -57,6 +57,7 @@ jobs:
       FACTORY_YAML: ${{ inputs.factory }}
       IMPORT_FILE: ${{ inputs.import_file }}
       TITLE: ${{ inputs.title }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

@@ -42,6 +42,7 @@ jobs:
       release: ${{ steps.version.outputs.release }}
       channel: ${{ steps.channel.outputs.channel }}
       subpath: ${{ steps.channel.outputs.subpath }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
