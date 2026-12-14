@@ -57,6 +57,12 @@ jobs:
           PATTERN='^[0-9]{4}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)'
 
           if [ "$CHANNEL" = beta ]; then
+            # Continue the latest beta series if its base is after NEXT
+            # (for example 2027.1.0b2 in December): an older beta is never offered.
+            LAST_BETA=$(bash .github/scripts/latest-tag.sh beta)
+            if [ -n "$LAST_BETA" ] && [ "$(printf '%s\n' "$NEXT" "${LAST_BETA%b*}" | sort -V | tail -n1)" != "$NEXT" ]; then
+              NEXT=${LAST_BETA%b*}
+            fi
             if [ -z "$INPUT" ]; then
               N=$(git tag --list "${NEXT}b*" | sed 's/.*b//' | { grep -xE '[0-9]+' || true; } | sort -n | tail -n1)
               INPUT="${NEXT}b$(( ${N:-0} + 1 ))"
@@ -80,6 +86,11 @@ jobs:
           BASE=${V%b*}
           if [ "$BASE" = "$LAST" ] || [ "$(printf '%s\n' "$LAST" "$BASE" | sort -V | tail -n1)" != "$BASE" ]; then
             echo "::error::$V is not newer than the latest release $LAST."; exit 1
+          fi
+          # A beta must be newer than the latest beta, or beta devices never get it.
+          if [ "$CHANNEL" = beta ] && [ -n "$LAST_BETA" ] \
+            && [ "$(printf '%s\n' "$LAST_BETA" "$V" | sort -V | tail -n1)" != "$V" ]; then
+            echo "::error::$V is not newer than the latest beta $LAST_BETA."; exit 1
           fi
           if [ "$(git rev-list --count "$SINCE..HEAD")" -eq 0 ]; then
             echo "::error::$BRANCH has no change since $SINCE."; exit 1

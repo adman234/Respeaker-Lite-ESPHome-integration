@@ -370,7 +370,8 @@ the ESP misbehaves.
   repository settings. Merge that pull request to publish.
 - Beta channel: the `beta` branch publishes beta versions such as `2026.12.2b1` (the ESPHome format) as GitHub
   prereleases to `<device>/beta/`. Prepare release run from `beta` ("Use workflow from") opens the pull request against `beta`; an empty
-  `version` gives the next `b<N>` of the next stable version. A beta must be newer than the latest stable release.
+  `version` gives the next `b<N>` of the next stable version, or of the latest beta's base if that base is later. A
+  beta must be newer than the latest stable release and the latest beta, because Home Assistant offers only a newer one.
   `.github/scripts/latest-tag.sh stable|beta` gives the latest tag of a channel. `sort -V` sorts `2026.12.1b1` after
   `2026.12.1`, so compare a beta by its base (`${tag%b*}`), never by `sort -V` across channels. A beta bump sets the
   eleven places to the beta tag, so a merge of `beta` into `main` conflicts there; the next stable bump fixes them.

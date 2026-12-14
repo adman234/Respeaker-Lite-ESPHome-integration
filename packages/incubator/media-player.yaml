@@ -23,6 +23,7 @@ media_source:
     id: sendspin_media_source
     codecs: [FLAC, PCM]  # Prefer FLAC for Sendspin
     fixed_delay: 480 microseconds  # The AIC3204 DAC used, as configured, on the VPE delays audio by 480 microseconds
+    static_delay_adjustable: true  # The speaker or amp is external, so Music Assistant must be able to set its delay (issue #142)
 
 media_player:
   - platform: sendspin
