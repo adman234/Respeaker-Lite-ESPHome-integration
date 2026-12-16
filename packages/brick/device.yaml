@@ -3,7 +3,7 @@
 #
 # Takes the place of upstream's packages/lite/device.yaml for the Brick wiring
 # of a ReSpeaker Lite with a XIAO ESP32-S3:
-#   GPIO1  WS2812 status LED        GPIO4  user button (stop alarm / stop speech)
+#   GPIO1  WS2812 status LED        GPIO4  left button (assistant mute)
 #   GPIO2  XMOS reset               XMOS mute button: mic mute only (hardware)
 #   GPIO3  knob A (CLK), header D2  GPIO20 knob B (DT), XIAO USB-C D+
 #   GPIO19 knob click (SW), XIAO USB-C D-
@@ -26,6 +26,8 @@ substitutions:
   led_feedback_none: '0'
   led_feedback_volume_limit: '1'
   led_feedback_stop_word: '2'
+  led_feedback_muted: '3'
+  led_feedback_unmuted: '4'
 
   # Volume knob: volume change per encoder edge. The encoder counts every edge
   # (resolution 4), so a KY-040 detent (one full cycle, 4 edges) is 0.025.
@@ -661,6 +663,10 @@ script:
             show(0.0f, 0.0f, 1.0f, alert, "None");
           } else if (id(led_feedback) == ${led_feedback_stop_word}) {
             show(1.0f, 0.0f, 0.0f, alert, "None");
+          } else if (id(led_feedback) == ${led_feedback_muted}) {
+            show(1.0f, 0.35f, 0.0f, alert, "None");
+          } else if (id(led_feedback) == ${led_feedback_unmuted}) {
+            show(0.0f, 1.0f, 0.0f, alert, "None");
           } else if (phase == ${voice_assist_waiting_for_command_phase_id} ||
                      phase == ${voice_assist_listening_for_command_phase_id}) {
             show_from(id(led_colour_listening), "Slow Pulse");
@@ -680,7 +686,7 @@ script:
             show_from(id(led_colour_idle), "None");
           }
 
-  # Brief LED override (volume limit, stop word). Restarts if triggered again.
+  # Brief LED override (volume limit, stop word, assistant muted or unmuted). Restarts if triggered again.
   - id: led_feedback_flash
     mode: restart
     parameters:
@@ -694,7 +700,8 @@ script:
       - script.execute: control_leds
 
   # Starts (or resumes) continuous streaming to Home Assistant's wake word engine.
-  # No-op unless the engine location is "In Home Assistant" and HA is connected.
+  # No-op unless the engine location is "In Home Assistant" and HA is connected, and while
+  # "Assistant mute" is on.
   - id: start_ha_wake_word
     mode: restart
     then:
@@ -702,6 +709,7 @@ script:
           condition:
             and:
               - lambda: return id(ha_wake_word);
+              - switch.is_off: assistant_mute
               - api.connected:
           then:
             # Start is ignored until the assistant is idle: a stop request needs a few loops, and a
@@ -712,14 +720,15 @@ script:
                   voice_assistant.is_running:
             - if:
                 condition:
-                  lambda: return id(ha_wake_word);
+                  lambda: return id(ha_wake_word) && !id(assistant_mute).state;
                 then:
                   # Nothing is running now, so any turn (e.g. one ended by "stop") is over.
                   - script.execute: ha_turn_over
                   - lambda: id(va).set_wake_word("");
                   - voice_assistant.start_continuous:
 
-  # Ends continuous streaming so the on-device model takes over again. If a conversation is in
+  # Ends continuous streaming so the on-device model takes over again, or because
+  # "Assistant mute" was turned on. If a conversation is in
   # progress (e.g. an automation switched engines because the TV paused for it), let it finish first.
   - id: stop_ha_wake_word
     mode: restart
@@ -733,7 +742,7 @@ script:
                      id(voice_assistant_phase) == ${voice_assist_not_ready_phase_id};
       - if:
           condition:
-            lambda: return !id(ha_wake_word);
+            lambda: return !id(ha_wake_word) || id(assistant_mute).state;
           then:
             - voice_assistant.stop:
 
@@ -759,7 +768,7 @@ script:
       - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
       - script.execute: control_leds
 
-  # A ringing timer or siren stops. Shared by the user button and the knob click.
+  # A ringing timer or siren stops (knob click).
   - id: stop_ringing
     then:
       - logger.log: "Siren/Timer ON => turning OFF"
@@ -790,16 +799,72 @@ script:
 # mute button (right) is not here: the XMOS mutes the mics in hardware, the firmware
 # only mirrors the state (mic_mute_switch, the "Mic muted" sensor).
 binary_sensor:
-  # Left button: stop a ringing timer or siren; otherwise stop the running turn and its
-  # spoken reply or announcement (what the "stop" wake word does); otherwise nothing.
+  # Left button: toggle "Assistant mute" (the speaker ignores its wake words). Home
+  # Assistant can toggle the same switch. The sound and the LED flash are here and not on
+  # the switch, so an automation that mutes during a film stays silent and dark.
   - platform: gpio
     id: user_button
     internal: true
-    name: "Stop Button"
+    name: "Assistant Mute Button"
     pin:
       number: GPIO4
       mode:
         input: true
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      then:
+        - if:
+            condition:
+              switch.is_off: disable_buttons
+            then:
+              - if:
+                  condition:
+                    switch.is_on: assistant_mute
+                  then:
+                    - logger.log: "Left button => assistant unmuted"
+                    - switch.turn_off: assistant_mute
+                    - script.execute:
+                        id: led_feedback_flash
+                        kind: ${led_feedback_unmuted}
+                        duration_ms: 800
+                    - if:
+                        condition:
+                          switch.is_on: mute_sound
+                        then:
+                          - script.execute:
+                              id: play_sound
+                              priority: false
+                              sound_file: "mute_switch_off_sound"
+                  else:
+                    - logger.log: "Left button => assistant muted"
+                    - switch.turn_on: assistant_mute
+                    - script.execute:
+                        id: led_feedback_flash
+                        kind: ${led_feedback_muted}
+                        duration_ms: 800
+                    - if:
+                        condition:
+                          switch.is_on: mute_sound
+                        then:
+                          - script.execute:
+                              id: play_sound
+                              priority: false
+                              sound_file: "mute_switch_on_sound"
+
+  # Knob click: stop a ringing timer or siren; otherwise stop the running turn and its
+  # spoken reply or announcement (what the "stop" wake word does); otherwise play/pause.
+  - platform: gpio
+    id: knob_button
+    internal: true
+    name: "Knob Button"
+    pin:
+      number: GPIO19  # XIAO USB-C D- (usually the white wire)
+      mode:
+        input: true
+        pullup: true
       inverted: true
     filters:
       - delayed_on: 30ms
@@ -830,7 +895,7 @@ binary_sensor:
                                        p == ${voice_assist_thinking_phase_id} ||
                                        p == ${voice_assist_replying_phase_id};
                         then:
-                          - logger.log: "Stop button => stopping the assistant"
+                          - logger.log: "Knob click => stopping the assistant"
                           - if:
                               condition:
                                 voice_assistant.is_running:
@@ -851,38 +916,10 @@ binary_sensor:
                           # voice_assistant.stop also ended the HA wake word stream; resume
                           # it (no-op when the wake word runs on the device).
                           - script.execute: start_ha_wake_word
-
-  # Knob click: stop a ringing timer or siren, otherwise play/pause the media player.
-  - platform: gpio
-    id: knob_button
-    internal: true
-    name: "Knob Button"
-    pin:
-      number: GPIO19  # XIAO USB-C D- (usually the white wire)
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on: 30ms
-      - delayed_off: 30ms
-    on_press:
-      then:
-        - if:
-            condition:
-              switch.is_off: disable_buttons
-            then:
-              - if:
-                  condition:
-                    or:
-                      - switch.is_on: timer_ringing
-                      - switch.is_on: siren_ringing
-                  then:
-                    - script.execute: stop_ringing
-                  else:
-                    - logger.log: "Knob click => play/pause"
-                    - media_player.toggle:
-                        id: external_media_player
+                        else:
+                          - logger.log: "Knob click => play/pause"
+                          - media_player.toggle:
+                              id: external_media_player
 
 # Knob turn: counts every edge; the 50 ms interval above turns the count into volume
 # (0.025 per KY-040 detent). If it turns the wrong way, swap pin_a and pin_b.
@@ -958,6 +995,26 @@ switch:
       - logger.log:
           level: WARN
           format: "Mic mute is the hardware button only on the Brick"
+
+  # Software mute: the speaker ignores its wake words (and, with the engine in Home
+  # Assistant, stops streaming the mic). Independent of the hardware mic mute, which Home
+  # Assistant cannot change on the Brick. A ringing timer or alarm can still be stopped by
+  # voice, and turns that Home Assistant starts itself still work.
+  # on_turn_on/off run after the new state is published, so the scripts see it.
+  - platform: template
+    id: assistant_mute
+    name: "Assistant mute"
+    icon: mdi:ear-hearing-off
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - if:
+          condition:
+            lambda: return id(ha_wake_word);
+          then:
+            - script.execute: stop_ha_wake_word
+    on_turn_off:
+      - script.execute: start_ha_wake_word
 
   # Upstream's timer_ringing (15 min ring timeout, snooze), kept visible in Home Assistant
   # as "Timer Ring" like the old fork switch.

@@ -25,7 +25,7 @@ Since 2026-11 the Brick builds on upstream's split packages (see §9 for every
 |---|---|
 | upstream `packages/respeaker-lite/hardware.yaml` | XMOS, I2S, mic, speaker, XMOS firmware update. Pulled from formatBCE at tag `2026.10.4`. |
 | upstream `packages/core/{base,voice-assistant,media-player,timers-alarm}.yaml` | The satellite core: wake words, VA phases, sounds, timers, alarm, snooze. Same tag. |
-| `packages/brick/device.yaml` | Fork-owned stand-in for upstream's `packages/lite/device.yaml`: Brick wiring (button on GPIO4, WS2812 on GPIO1), the Koala-style LED state machine and supervisor, siren, notification, button sounds. |
+| `packages/brick/device.yaml` | Fork-owned stand-in for upstream's `packages/lite/device.yaml`: Brick wiring (left button on GPIO4, WS2812 on GPIO1), the Koala-style LED state machine and supervisor, siren, notification, button sounds. |
 | `config/common/brick-assistant-base.yaml` | Pulls the above in, then device identity, network and the fork's behaviour overrides. Pulled from GitHub at build time via `packages:`. |
 | `config/devices/respeaker-lite-1.yaml`, `-2.yaml` | ~30 lines each: `name`, `friendly_name`, `ap_ssid` substitutions, the API key secret, and the local `hey_robo_joe` model. |
 
@@ -633,7 +633,7 @@ not, keep it as an override on top.
 | Mono speaker, `volume_min` 0.3 / `volume_max` 0.8 | base `!extend`. |
 | `stop` cutoff 0.4, VAD cutoff 0.1 | base. Upstream: manifest 0.5, VAD 0.05. |
 | `api: reboot_timeout: 60min`, 8 MB flash, Wi-Fi TX 12.5 dBm | base / `device.yaml`. |
-| Brick controls: GPIO4 button = stop alarm / stop speech; knob (GPIO3 + GPIO20, click GPIO19) = volume and play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
+| Brick controls: GPIO4 button = **Assistant mute**; knob (GPIO3 + GPIO20, click GPIO19) = volume, and stop or play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
 | Button sound, Disable physical controls | Recreated in `device.yaml` because upstream's `controls.yaml` (GPIO3 button) is not included. |
 
 ### Buttons and knob
@@ -641,8 +641,8 @@ not, keep it as an override on top.
 | Control | Action |
 | --- | --- |
 | Turn the knob | Volume, 0.025 per detent (floor 0.1); the LED flashes when turned past either limit |
-| Click the knob | Stops a ringing timer or siren; otherwise play/pause |
-| Left button (GPIO4) | Stops a ringing timer or siren; otherwise stops the running turn and its reply or announcement, like the "stop" wake word |
+| Click the knob | Stops a ringing timer or siren; otherwise stops the running turn and its reply or announcement, like the "stop" wake word; otherwise play/pause |
+| Left button (GPIO4) | Toggles **Assistant mute**: LED flashes amber (muted) or green (unmuted), with the mute sounds if **Mute-unmute sound** is on |
 | Right button (XMOS mute) | Mic mute only, in hardware |
 
 **Disable physical controls** turns off everything except the right button, which the
@@ -669,6 +669,16 @@ Calling the media player once per detent queued a call per step, which lagged an
 stuttered when the knob was turned quickly; counting every edge also works for encoders
 whose detent is half a cycle. If the knob turns the wrong way, swap `pin_a` and `pin_b`. With no knob wired the pins sit
 on their pull-ups and nothing happens.
+
+### Assistant mute (software)
+
+The **Assistant mute** switch makes the speaker ignore its wake words. The left button and
+Home Assistant both toggle it, so an automation can mute a speaker while the TV plays. It
+survives a reboot. With the wake word engine in Home Assistant it also stops the mic stream;
+with the engine on the device the models keep running and `on_wake_word_detected` drops the
+detection. A ringing timer or alarm can still be stopped by voice, and
+`assist_satellite.start_conversation` still works. Only the button gives feedback (flash and
+sound), so automations toggle it silently. It is separate from the hardware mic mute below.
 
 ### Mic mute without `mute_toggle`
 
