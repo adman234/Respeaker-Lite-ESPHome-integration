@@ -95,7 +95,9 @@ fires repeatedly and would thrash the model on/off.
 
 **3. `stop` cutoff was 0.2; the model's own manifest says 0.5.**
 At 0.2 the residual echo of our own TTS through the AEC was enough to self-trigger
-and cut responses off. Settled on **0.4**.
+and cut responses off. Settled on **0.4**, then raised to **0.5** in 2026-12 after one goodnight
+line cut itself off twice at 0.4. It is now live: the `number.<device>_stop_word_cutoff` slider
+(30 to 95%, default 50).
 
 Note this same model silences a ringing timer by voice
 (`timer_ringing.on_turn_on` → `id(stop).enable()`), so the cutoff affects that too.
@@ -256,7 +258,7 @@ Two ways to change it:
   (50 to 99%). `apply_custom_wake_word_cutoff` pushes it into every model returned by
   `id(mww).get_wake_words()` whose id is not one the package already calibrates.
   `get_wake_words()` already excludes internal-only models, so the `stop` word keeps its
-  own 0.4 and barge-in is unaffected.
+  own cutoff (the separate `number.<device>_stop_word_cutoff` slider) and barge-in is unaffected.
 
 `kenobi` used to be skipped too, because the old base pinned its cutoff to 0.7. Upstream's core
 no longer pins it and the sensitivity select does not calibrate it, so since the 2026-11 rebase
@@ -458,7 +460,7 @@ changes, so the switch happens mid-breath without a hiccup.
 
 Carried over from the earlier barge-in work:
 
-1. `stop` model `probability_cutoff` **0.4**
+1. `stop` model `probability_cutoff` **0.5**, live through the Stop word cutoff slider
 2. `activate_stop_word_once`: `timeout: 15s` + re-check; 250 ms guard; `mode: single`
 3. `on_end` keeps `stop` armed until audio finishes; guarded against barge-in
 4. **`hey_robo_joe`** as an HA-selectable wake word (in the device files)
@@ -492,7 +494,7 @@ Model list (base + device file):
 | 1 | `kenobi` | no | Custom wake word cutoff slider |
 | 2 | `hey_jarvis` | no | sensitivity select (upstream) |
 | 3 | `hey_mycroft` | no | sensitivity select (upstream) |
-| 4 | `stop` | **yes** | 0.4 (ours; upstream uses the manifest's 0.5) |
+| 4 | `stop` | **yes** | 0.5 (manifest default; live slider) |
 | 5 | `snooze` | **yes** | manifest (upstream; snoozes a ringing timer or alarm) |
 | 6 | `hey_robo_joe` | no | Custom wake word cutoff slider |
 
@@ -631,7 +633,7 @@ not, keep it as an override on top.
 | Switches that wait for an active conversation | `device.yaml`. |
 | Barge-in turn logic (`wake_pending`, chime wait, `on_end` guard) | base `on_wake_word_detected` / `on_end`. |
 | Mono speaker, `volume_min` 0.3 / `volume_max` 0.8 | base `!extend`. |
-| `stop` cutoff 0.4, VAD cutoff 0.1 | base. Upstream: manifest 0.5, VAD 0.05. |
+| Live stop word cutoff slider (default 50%), VAD cutoff 0.1 | `device.yaml` (`apply_stop_word_cutoff`), base. Upstream: fixed manifest 0.5, VAD 0.05. |
 | `api: reboot_timeout: 60min`, 8 MB flash, Wi-Fi TX 12.5 dBm | base / `device.yaml`. |
 | Brick controls: GPIO4 button = **Assistant mute**; knob (GPIO3 + GPIO20, click GPIO19) = volume, and stop or play/pause; XMOS mute = mute only. See "Buttons and knob" below. | `device.yaml`. |
 | Button sound, Disable physical controls | Recreated in `device.yaml` because upstream's `controls.yaml` (GPIO3 button) is not included. |

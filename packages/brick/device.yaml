@@ -381,6 +381,25 @@ number:
     on_value:
       - script.execute: apply_custom_wake_word_cutoff
 
+  # Detection threshold for the on-device "stop" word, which listens during replies,
+  # announcements and a ringing timer. Raise it when the speaker cuts itself off (red flash),
+  # lower it when it ignores a spoken "stop". Takes effect immediately, no reflash.
+  - platform: template
+    id: stop_word_cutoff
+    name: "Stop word cutoff"
+    icon: mdi:hand-back-left
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 30
+    max_value: 95
+    step: 1
+    mode: slider
+    optimistic: true
+    restore_value: true
+    initial_value: 50
+    on_value:
+      - script.execute: apply_stop_word_cutoff
+
 output:
   # Sink for the colour-picker lights below. They exist only to give Home Assistant a
   # colour wheel per phase; control_leds reads their values and nothing is driven here.
@@ -586,6 +605,17 @@ script:
             model->set_probability_cutoff(cutoff);
             ESP_LOGI("mww", "%s probability cutoff set to %.0f%% (%u)", model->get_id().c_str(), percent, cutoff);
           }
+  # Applies the "Stop word cutoff" slider to the internal stop model, which
+  # apply_custom_wake_word_cutoff never sees.
+  - id: apply_stop_word_cutoff
+    mode: restart
+    then:
+      - lambda: |-
+          const float percent = id(stop_word_cutoff).state;
+          if (isnan(percent)) return;
+          const uint8_t cutoff = (uint8_t) lroundf(percent * 255.0f / 100.0f);
+          id(stop).set_probability_cutoff(cutoff);
+          ESP_LOGI("mww", "stop probability cutoff set to %.0f%% (%u)", percent, cutoff);
   # Single owner of the LED. A priority chain: the first matching state wins.
   # Call it whenever anything it reads changes.
   - id: control_leds

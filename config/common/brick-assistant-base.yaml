@@ -49,7 +49,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: diycraic.brick_assistant
-    version: 2026.12.1
+    version: 2026.12.2
   platformio_options:
     board_build.flash_mode: dio
   on_boot:
@@ -58,6 +58,7 @@ esphome:
         # micro_wake_word has finished setup by now, so the stored slider value can be pushed
         # into the custom models.
         - script.execute: apply_custom_wake_word_cutoff
+        - script.execute: apply_stop_word_cutoff
         # Re-sync the wake word engine from the restored select, in case its on_value ran
         # before voice_assistant was set up.
         - lambda: |-
@@ -119,10 +120,11 @@ media_player:
 ############################
 micro_wake_word:
   models:
-    # 0.4 (manifest default 0.5): at 0.2 the residual TTS echo through the XMOS AEC
-    # self-triggered and cut responses off.
+    # Starting point only: the "Stop word cutoff" slider (device.yaml) sets the live value.
+    # At 0.2, and sometimes at 0.4, the residual TTS echo through the XMOS AEC self-triggered
+    # and cut responses off.
     - id: !extend stop
-      probability_cutoff: 0.4
+      probability_cutoff: 0.5
   vad:
     probability_cutoff: 0.1
   # Dict form: replaces upstream's handler (see the header).
