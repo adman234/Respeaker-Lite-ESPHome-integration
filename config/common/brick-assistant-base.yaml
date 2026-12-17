@@ -43,7 +43,23 @@ packages:
       - packages/core/timers-alarm.yaml
   brick_device: !include ../../packages/brick/device.yaml
 
+# Dict form: replaces upstream's lists (see the header). Upstream pins api, micro_wake_word and
+# voice_assistant to an ESPHome commit from before 2026.12 (for esphome#21885), which does not
+# compile with 2026.12. That release includes the feature, so the built-in components are used.
+# What is left is the entry from upstream's packages/respeaker-lite/hardware.yaml: compare it
+# after each bump, and delete this block once upstream drops its pin.
+external_components:
+  source:
+    type: git
+    url: https://github.com/formatBCE/Respeaker-ESPHome-integration
+    ref: ${respeaker_lite_ref}
+  components:
+    - respeaker_lite
+    - decimator
+  refresh: 0s
+
 esphome:
+  min_version: 2026.12.0
   name: ${name}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: false
