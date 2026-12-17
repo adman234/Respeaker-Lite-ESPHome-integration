@@ -20,18 +20,6 @@ substitutions:
   factory_reset_confirmed_sound_file: https://raw.githubusercontent.com/formatBCE/Respeaker-ESPHome-integration/${satellite_core_ref}/sounds/factory_reset_confirmed.opus
   error_cloud_expired_sound_file: https://raw.githubusercontent.com/formatBCE/Respeaker-ESPHome-integration/${satellite_core_ref}/sounds/error_cloud_expired.opus
 
-external_components:
-  # Wake word audio (esphome/esphome#21885) is not in ESPHome 2026.11. Remove
-  # this block when the ESPHome release that includes it is the min_version.
-  - source:
-      type: git
-      url: https://github.com/esphome/esphome
-      ref: 92723c905c72b39a60a56bfc3f110284f0a72e6c
-    components:
-      - api
-      - micro_wake_word
-      - voice_assistant
-
 api:
   actions:
     - action: start_va

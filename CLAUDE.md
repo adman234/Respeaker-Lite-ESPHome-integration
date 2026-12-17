@@ -337,11 +337,8 @@ the ESP misbehaves.
 
 ## Conventions
 
-- `esphome.min_version` tracks the ESPHome release that the firmware needs, now `2026.11.0`. Keep `ESPHOME_VERSION` in
+- `esphome.min_version` tracks the ESPHome release that the firmware needs, now `2026.12.0`. Keep `ESPHOME_VERSION` in
   `.github/workflows/build-firmware.yaml` at or above it.
-- ESPHome 2026.11 does not include wake word audio (esphome/esphome#21885). So `core/voice-assistant.yaml` gets `api`,
-  `micro_wake_word` and `voice_assistant` from the ESPHome commit that merged it, the same as Voice PE. Remove that
-  `external_components` block when `min_version` becomes the first ESPHome release that includes the PR.
 - Releases use plain CalVer tags without a `v`, for example `2026.9.1`. One tag serves all devices. The new version goes
   in eleven places:
   - the `respeaker_lite_ref` default in `packages/core/base.yaml`;
