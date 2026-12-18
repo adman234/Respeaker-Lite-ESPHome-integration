@@ -36,6 +36,9 @@ concurrency:
 
 jobs:
   prepare:
+    # Forks get this workflow with every sync, but have no releases or Pages to
+    # publish to: a push releases only here. A fork can still run it by hand.
+    if: github.event_name != 'push' || github.repository_owner == 'formatBCE'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
